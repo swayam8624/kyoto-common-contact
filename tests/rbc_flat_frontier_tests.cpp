@@ -159,6 +159,58 @@ void test_all_overlap_and_zero_skin(){
     require(q.pairs==ccp::rbc::exhaustive(boxes,reach),
             "all-overlap incremental bulk update pair mismatch");
 }
+void test_failed_bulk_build_preserves_certificate(){
+    std::vector<Bounds> boxes;
+    std::vector<Reach> reach;
+    for(int i=0;i<32;++i){
+        boxes.push_back(box(200+i,3.*i,0,0,.01));
+        reach.push_back({0.,1.});
+    }
+    ccp::rbc::CertifiedFlatFrontier flat;flat.initialize(boxes,reach);
+    for(int i=0;i<8;++i){
+        const double center=i==0?100.:i==1?101.5:200.+3.*i;
+        const double old=(boxes[i].min.x+boxes[i].max.x)*.5;
+        move(boxes[i],center-old,0,0);
+    }
+    boxes[7].min.x=std::numeric_limits<double>::max();
+    boxes[7].max.x=std::numeric_limits<double>::max();
+    bool threw=false;
+    try{(void)flat.query(boxes);}catch(const std::overflow_error&){threw=true;}
+    require(threw,"flat bulk rebuild did not reject overflowing envelope");
+    boxes[7]=box(207,21,0,0,.01);
+    for(int i=0;i<2;++i){
+        const double old=(boxes[i].min.x+boxes[i].max.x)*.5;
+        move(boxes[i],100.75-old,0,0);
+    }
+    const auto got=flat.query(boxes);
+    require(got.pairs==ccp::rbc::exhaustive(boxes,reach),
+            "failed bulk rebuild poisoned flat certificate state");
+}
+void test_rounded_face_motion_forces_repair(){
+    const double tiny=1e-17;
+    const std::vector<Reach> reach{{0.,1.},{0.,0.}};
+    {
+        std::vector<Bounds> boxes{box(1,-1,0,0,0),box(2,tiny,0,0,0)};
+        ccp::rbc::CertifiedFlatFrontier flat;flat.initialize(boxes,reach);
+        require(flat.potential_pairs()==0,
+                "rounding regression reference unexpectedly stored a pair");
+        boxes[0]=box(1,tiny,0,0,0);
+        const auto got=flat.query(boxes);
+        require(got.pairs==ccp::rbc::exhaustive(boxes,reach),
+                "rounded untranslated face motion omitted a current pair");
+    }
+    {
+        std::vector<Bounds> boxes{box(1,-1,0,0,0),box(2,2*tiny,0,0,0)};
+        ccp::rbc::CertifiedFlatFrontier flat;flat.initialize(boxes,reach);
+        require(flat.potential_pairs()==0,
+                "translated rounding regression reference unexpectedly stored a pair");
+        boxes[0]=box(1,tiny,0,0,0);
+        boxes[1]=box(2,tiny,0,0,0);
+        const auto got=flat.query_translated(boxes,{-tiny,0,0});
+        require(got.pairs==ccp::rbc::exhaustive(boxes,reach),
+                "rounded translated face motion omitted a current pair");
+    }
+}
 } // namespace
 
 int main(){
@@ -166,6 +218,8 @@ int main(){
         test_independent_references();
         test_motion_and_id_fail_closed();
         test_all_overlap_and_zero_skin();
+        test_failed_bulk_build_preserves_certificate();
+        test_rounded_face_motion_forces_repair();
         return 0;
     }catch(const std::exception& e){
         std::cerr<<"FAIL RBC flat indexed frontier: "<<e.what()<<"\n";

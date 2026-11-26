@@ -44,9 +44,8 @@ public:
                     const std::vector<Reach>& reach) {
         validate(input,reach);
         reset();
-        reference_=input;
         reach_=reach;
-        buildAll();
+        buildAll(input);
         ready_=true;
     }
     void reset() noexcept {
@@ -86,7 +85,8 @@ public:
             for(double x:{v.min.x,v.min.y,v.min.z,v.max.x,v.max.y,v.max.z})
                 if(!std::isfinite(x))
                     throw std::overflow_error("RBC flat translation overflow");
-            if(face_motion(reference_[i],v)>reach_[i].skin)
+            if(face_residual_exceeds_skin(boxes[i],reference_[i],
+                                          cumulativeShift,reach_[i]))
                 dirty.push_back(i);
             normalized.push_back(v);
         }
@@ -97,8 +97,7 @@ public:
         // tuned evidence-backed "optimal" threshold.
         if(!dirty.empty() &&
            (dirty.size()>=std::max<std::size_t>(8,boxes.size()/5))) {
-            reference_=std::move(normalized);
-            out.build_comparisons=buildAll();
+            out.build_comparisons=buildAll(std::move(normalized));
             out.global_rebuilt=true;
         }else if(!dirty.empty()) {
             out.build_comparisons=repairBatch(dirty,normalized);
@@ -155,30 +154,29 @@ private:
         v.max={upper(b.max.x),upper(b.max.y),upper(b.max.z)};
         return v;
     }
-    std::size_t buildAll(){
+    std::size_t buildAll(std::vector<Bounds> newReference){
         std::vector<Bounds> newFat;
-        newFat.reserve(reference_.size());
-        for(std::size_t i=0;i<reference_.size();++i)
-            newFat.push_back(fat(reference_[i],reach_[i]));
-        envelopes_=std::move(newFat);
-        std::vector<std::size_t> order(reference_.size());
+        newFat.reserve(newReference.size());
+        for(std::size_t i=0;i<newReference.size();++i)
+            newFat.push_back(fat(newReference[i],reach_[i]));
+        std::vector<std::size_t> order(newReference.size());
         std::iota(order.begin(),order.end(),std::size_t{0});
         std::sort(order.begin(),order.end(),[&](std::size_t i,std::size_t j){
-            if(envelopes_[i].min.x!=envelopes_[j].min.x)
-                return envelopes_[i].min.x<envelopes_[j].min.x;
-            return reference_[i].id<reference_[j].id;
+            if(newFat[i].min.x!=newFat[j].min.x)
+                return newFat[i].min.x<newFat[j].min.x;
+            return newReference[i].id<newReference[j].id;
         });
         std::vector<IndexPair> pairs;
         std::vector<std::size_t> active;
         std::size_t tests=0;
         for(std::size_t i:order){
-            const Bounds& a=envelopes_[i];
+            const Bounds& a=newFat[i];
             active.erase(std::remove_if(active.begin(),active.end(),
-                [&](std::size_t j){return envelopes_[j].max.x<a.min.x;}),
+                [&](std::size_t j){return newFat[j].max.x<a.min.x;}),
                 active.end());
             for(std::size_t j:active){
                 ++tests;
-                if(overlap(a,envelopes_[j]))
+                if(overlap(a,newFat[j]))
                     pairs.emplace_back(std::min(i,j),std::max(i,j));
             }
             active.push_back(i);
@@ -186,6 +184,8 @@ private:
         std::sort(pairs.begin(),pairs.end());
         if(std::adjacent_find(pairs.begin(),pairs.end())!=pairs.end())
             throw std::logic_error("RBC flat bulk builder duplicate edge");
+        reference_=std::move(newReference);
+        envelopes_=std::move(newFat);
         edges_=std::move(pairs);
         ++globalBuilds_;
         return tests;

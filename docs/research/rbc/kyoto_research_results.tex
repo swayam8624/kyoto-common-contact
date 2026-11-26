@@ -1,0 +1,53 @@
+\paragraph{Development replay.} The same 36 previously inspected
+trajectories were replayed with eleven policies and four repeats. Flat beat
+Frozen V4 in 22 scenes. The geometric mean of the paired V4/Flat query
+ratio was $1.05243\times$. The two identical Guard arms ranged from
+$0.8548\times$ to $1.1561\times$ across scenes. Results describe one Mac
+timing session on the development inputs.
+
+\paragraph{Held-out query replays.} All eleven methods matched fresh SAP
+on 216 trajectories. Flat won 122 scenes against V4. The paired geometric
+mean was $1.03823\times$, with an exploratory seed-bundle bootstrap
+interval of $[1.01930,1.05758]\times$ over four bundles. The two Guard
+copies ranged from $0.61372\times$ to $2.37568\times$ by scene, with a
+geometric mean of $0.99636\times$. Flat lost in 21 of 54 crossed strata.
+The V4/Flat ratio ranged from $0.51036\times$ in cushion shear at budget
+1024 to $2.25713\times$ in sponge impact at the same budget.
+
+\paragraph{Paired whole-solver trials.} Nine scenes crossed free, pull,
+and fold with three geometry and topology seed pairs. Strict and timing
+sessions agreed on the captured mesh positions and contact counters.
+Flat had lower mean whole-step cost in all nine cells, with geometric
+mean ratios of $1.16981\times$ versus V4 and $1.15407\times$ versus Guard.
+Every scene had sphere corrections and none had same-sheet corrections
+in the scored frames. This is single-machine evidence from one in-house
+solver and one timing session. It lacks an identical-policy timing arm.
+
+\paragraph{Independent geometry audit.} Over 80 frames per case, strict
+edge--triangle piercing counts were zero at endpoints and 560 sampled
+linear subframes for both the driven fold-over and the prepared rounded
+fold. The driven case had zero same-sheet corrections. The rounded case
+had 134 same-sheet corrections. The initially overlapping control had
+51 intersecting pairs initially, 2,504 summed endpoint piercings, and
+17,594 summed sampled-subframe piercings. These discrete checks validate the
+tested states and distinguish the positive and negative controls.
+
+\paragraph{External challenge.} Six size-screened ClothTransformer
+trajectories provided 60 sampled cloth-only states each~\cite{clothtransformer}.
+The input ranged from 1,922 to 6,962 triangles, and all eleven methods
+matched fresh SAP. Flat lost all six comparisons with V4. The V4/Flat
+query geometric mean was $0.37252\times$, or $2.68\times$ V4's time for
+Flat. Guard A/A ranged from $0.97839\times$ to $1.07814\times$. The
+paired solver result and this external replay support a workload-specific
+conclusion. Frozen V4 remains the engineering default.
+
+\paragraph{Boundary counterexample.} Initialize zero-reach point A at
+$x=-1$ with skin 1 and point B at $x=10^{-17}$ with skin 0. Moving A to B
+makes the points touch. Binary64 rounding makes the computed face motion
+exactly 1, so the prior pair cache can omit the new overlap. This example
+puts implementation-wide completeness beyond the current evidence even
+when a replay cohort passes exact candidate parity.
+The later source revision makes residual invalidation conservative for this
+fixture. Rounded reach filtering and cache construction can still disagree
+for stationary points at the reach boundary. The performance data use the
+archived binaries from before the residual change.

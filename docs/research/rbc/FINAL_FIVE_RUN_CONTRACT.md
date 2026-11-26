@@ -1,6 +1,12 @@
 # Kyoto / RBC - five-run finalization contract (19 November 2026)
 
-## Current run budget: 1 / 5 completed; 4 / 5 remain
+## Current run budget: 5 / 5 completed
+
+Runs 2–5 completed on the user's Mac. The measured outcome is a scoped
+whole-step advantage in the in-house cloth solver and a clear query-time
+loss on the external challenge. See the [frozen results](FROZEN_FINAL_RESULT.md).
+
+## Run 1 handoff as of 19 November 2026
 
 **Run 1 completed on the user's Mac on 19 November 2026.** The isolated
 11-policy repeated A/A runner compiled, verified native exact-pair identities
@@ -14,8 +20,8 @@ Source evidence note and all 36 rounded A/A transcript ratios:
 The original raw Mac Run-1 CSV/JSON is not present in this research
 documentation and must be archived before publication.
 
-**Next slot is Run 2; exactly four further native Mac experiment batches
-remain.** Paper/slide regeneration is not a new native run.
+The Run 1 handoff left four native Mac experiment batches. The current
+budget is exhausted. Paper and slide regeneration use the archived results.
 
 ## Decision: stop architecture sprawl, freeze the target and the budget
 
@@ -112,6 +118,83 @@ https://github.com/swayam8624/kyoto-common-contact/actions/runs/44574344244
 
 No subsequent native Mac experiment should be launched until the
 Run-1 A/A and paired V4/Flat results have been assessed.
+
+## Run 2 preregistration
+
+The Run 1 assessment supports proceeding with a fresh query cohort. Each
+of four independently specified seed bundles is crossed with six material
+families, three primitive budgets (128, 512, 1024), and three motion regimes
+(rapid, shear, impact). The 216 sources use 60 frames, eight warmup frames,
+and four replay repetitions. The seed bundle values and execution order are
+fixed in `scripts/run_rbc_final_heldout.py`. The unit of resampling is the
+seed bundle. Four bundles yield an exploratory interval. This slot measures
+current-frame pair queries and charges full pair emission to every method.
+
+```sh
+cmake --preset kyoto-final-cpu
+cmake --build build/kyoto-final-cpu --parallel 4 \
+  --target ccp_material_export ccp_rbc_final_repeated
+python3 -u scripts/run_rbc_final_heldout.py \
+  --exporter build/kyoto-final-cpu/ccp_material_export \
+  --replayer build/kyoto-final-cpu/ccp_rbc_final_repeated \
+  --output output/rbc-final-run02-heldout-01 --repeats 4 --warmup 8
+```
+
+Report paired Flat/V4 and Flat/Guard results with A/A variability and every
+losing stratum. Use Run 3 to assess the whole-solver hypothesis. IPC Toolkit
+LBVH is a separate external comparison requiring a matched primitive,
+filtering, precision, and output contract before performance comparisons.
+
+## Run 3 preregistration
+
+Three fresh geometry/topology seed pairs are crossed with free, pull,
+and fold. For all nine scenes, collect strict SAP audit runs first and
+separate timing runs second over the same scenario, horizon, and seeds.
+Keep strict-run timing out of the scores. The original coupled executable
+compares each policy against the independently stepped SAP state. The
+launcher checks the native counters and state diagnostics across the
+strict and timing sessions as well. The result is a single-machine,
+single-solver investigation without a coupled Guard A/A arm.
+
+```sh
+python3 -u scripts/run_rbc_final_coupled.py \
+  --solver build/kyoto-final-cpu/ccp_rbc_coupled_tournament \
+  --output output/rbc-final-run03-coupled-01 --frames 48
+```
+
+## Run 4 geometry cases
+
+The run includes a driven fold from flat sheets, a prepared rounded fold,
+and an initially overlapping folded negative control. The fixed geometry
+and topology seeds and 80-frame duration are specified in
+`scripts/run_rbc_final_geometry.py`. Preserve failed cases and count actual
+same-sheet corrections and independent edge–triangle piercings. Sampled
+linear subframes test the mesh geometry at the sampled states. The archived
+native trajectories are the source for the HTML replay and GIF.
+
+```sh
+python3 -u scripts/run_rbc_final_geometry.py \
+  --solver build/kyoto-final-cpu/ccp_rbc_coupled_tournament \
+  --output output/rbc-final-run04-geometry-01
+```
+
+## Run 5 challenge inputs
+
+The external source is the [ClothTransformer dataset](https://huggingface.co/datasets/YuCrazing/ClothTransformer-dataset), revision
+`46fed64ce734db67c004c46ed38703e5f6419f24`. The launcher locks two files
+from each of its three scenarios by original file path and content hash.
+The files were screened by download size before timing. From each trajectory
+it retains 60 evenly spaced original states and converts only the cloth
+triangles to float32 AABBs. The source contains simulated motions. This
+external challenge measures complete discrete cloth-side AABB pair queries
+for the selected clips. Collider geometry stays outside the pair stream.
+
+```sh
+python3 -u scripts/run_rbc_final_challenge.py --prepare-only \
+  --output output/rbc-run05-clothtransformer-prepared-01
+python3 -u scripts/run_rbc_final_challenge.py --replay \
+  --output output/rbc-run05-clothtransformer-prepared-01 --repeats 4 --warmup 8
+```
 
 ## Prior registration and fairness
 

@@ -1,0 +1,101 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath,booktabs,hyperref}
+\title{Certified Candidate Reuse for Deformable Contact\thanks{Technical draft, 23 November 2026.}}
+\author{Kyoto Common Contact Research}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study whether cached broad-phase candidate relationships can reduce
+contact processing costs under a fixed geometric contract. Certificates
+use closed bounding envelopes and repair incident relationships when a
+primitive leaves its envelope. A real-arithmetic containment argument
+establishes candidate completeness under stated assumptions. We evaluate
+exact candidate parity and characterize broad-phase timing separately from
+whole-step cost. The implementation and experiments distinguish geometric
+completeness from the solver's physical and continuous-contact guarantees.
+\end{abstract}
+
+\section{Geometric contract}
+Let a stable primitive ID $i$ have closed axis-aligned bounding box $B_i$
+and nonnegative reach $r_i$. The required relation is the canonical set of
+distinct compatible ID pairs satisfying
+\[
+ (B_i\oplus[-r_i,r_i]^3)\cap(B_j\oplus[-r_j,r_j]^3)\ne\emptyset.
+\]
+The caller specifies the bounds and the collision filter. A discrete request
+uses bounds for one state; a swept request needs boxes that enclose the
+entire requested motion interval. Moving rigid surfaces, cloth triangles,
+or rod segments can meet the geometric interface by supplying those bounds.
+Each solver's filter and motion model still need integration and validation.
+
+\paragraph{Completeness under envelope containment.}
+Let $E_i$ contain the reach-expanded $B_i$ for the current request and let
+the cache contain every pair of overlapping $E_i,E_j$. Any point in the
+overlap of two expanded query boxes lies in both envelopes, so the cache
+contains their pair. When a set of envelopes changes, rebuilding every edge
+with at least one changed endpoint restores the invariant. Edges between
+unchanged endpoints retain their validity. An exact final predicate and
+current filter recover the requested relation. Changes to primitive identity
+or to the request contract require rebuilding or a complete fallback.
+The argument assumes conservative envelope containment. Floating-point
+certificate validity and downstream contact correctness require separate
+evidence.
+
+\section{Methods}
+We compare a contiguous frontier with a frozen Guard--SAP bounded-trial
+policy, fixed Guard, and fresh and persistent sweep and prune. The frontier
+builds ordered envelope pairs using a sweep, repairs incident pairs for a
+small dirty set, and rebuilds when many objects expire. Each query charges
+full candidate emission. The amount of work saved depends on which bounds
+change and the density of the pair stream. Dense overlap can itself require
+quadratic output. In the coupled experiment the broad phase changes while
+the solver and initial state are held fixed.
+
+The query protocol uses exact full-pair comparison to fresh SAP, an
+exhaustive oracle on small inputs, repeated trajectories, and two identical
+Guard arms to expose timing variability. Coupled correctness and timing use
+separate sessions with matched inputs. Geometry inspection uses native
+trajectory exports and independently checks strict triangle piercings at
+frame endpoints and sampled linear subframes.
+
+\section{Results}
+\input{kyoto_research_results.tex}
+
+\section{Related work and scope}
+IPC and C-IPC incorporate broad-phase candidates into intersection-aware
+contact algorithms and extend the supported geometry to mixed
+codimensions~\cite{ipc,cipc}. OGC uses solver displacement bounds for
+offset contact~\cite{ogc}. Solver-integrated deformation-aware BVH
+maintenance targets local deformation~\cite{aware}. The time-of-impact
+dataset supplies a separate continuous-contact benchmark~\cite{toi}.
+Those results motivate matched candidate semantics and an explicit boundary
+between query time, state equivalence, and the cost of an entire step.
+
+Envelope containment also underlies fat bounding boxes. A novelty claim
+would require a specific additional mechanism or bound, a comparison to
+the closest prior art, and evidence of benefit under matched semantics.
+An IPC Toolkit LBVH comparison requires matching primitive and filter
+semantics, floating-point precision, and candidate output. Multi-solver
+performance depends on validating the interface in a second solver.
+
+\begin{thebibliography}{9}
+\bibitem{ipc} Li et al. Incremental Potential Contact. ACM TOG, 2020.
+\href{https://doi.org/10.1145/3386569.3392425}{doi:10.1145/3386569.3392425}.
+\bibitem{cipc} Li et al. Codimensional Incremental Potential Contact.
+ACM TOG, 2021. \href{https://ipc-sim.github.io/C-IPC/}{Project and paper}.
+\bibitem{ogc} Chen et al. Offset Geometric Contact. ACM TOG, 2025.
+\href{https://doi.org/10.1145/3731205}{doi:10.1145/3731205}.
+\bibitem{aware} Ala'anzy and Bazarkhan. Solver-Integrated
+Deformation-Aware BVH Updates for Real-Time Soft-Body Simulation.
+IEEE TVCG, 2026. \href{https://pubmed.ncbi.nlm.nih.gov/42672017/}{Article record}.
+\bibitem{toi} Belgrod et al. Time of Impact Dataset for Continuous
+Collision Detection and a Scalable Conservative Algorithm.
+\href{https://arxiv.org/abs/2112.06300}{arXiv:2112.06300}.
+\bibitem{clothtransformer} Zhang et al. ClothTransformer.
+\href{https://huggingface.co/datasets/YuCrazing/ClothTransformer-dataset}{Dataset card}.
+\end{thebibliography}
+\end{document}

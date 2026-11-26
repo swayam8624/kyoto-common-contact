@@ -59,6 +59,62 @@ struct Reach {
     });
 }
 
+// Error-free decomposition of a-b into two floating-point components. The
+// pair hi+lo is the exact real difference when the inputs and result are
+// finite (including cancellation cases where ordinary subtraction rounds).
+struct DifferenceExpansion { double hi{},lo{}; };
+[[nodiscard]] inline DifferenceExpansion exact_difference(double a,double b) {
+    const double hi=a-b;
+    if(!std::isfinite(hi))
+        return {std::numeric_limits<double>::infinity(),0.0};
+    const double bvirt=a-hi;
+    const double avirt=hi+bvirt;
+    const double bround=bvirt-b;
+    const double around=a-avirt;
+    return {hi,around+bround};
+}
+
+[[nodiscard]] inline double upward_nonnegative_sum(double a,double b) {
+    const double sum=a+b;
+    if(!std::isfinite(sum))
+        return std::numeric_limits<double>::infinity();
+    if(sum==0.0)return 0.0;
+    return std::nextafter(sum,std::numeric_limits<double>::infinity());
+}
+
+// Fail closed when the exact normalized face residual may exceed its skin.
+// The error-free expansions account for both subtractions in
+// current-translation-reference; summing component magnitudes gives a
+// conservative upper bound without assuming long double is wider than double.
+[[nodiscard]] inline bool face_residual_exceeds_skin(
+    double current,double translation,double reference,double skin) {
+    const auto normalized=exact_difference(current,translation);
+    if(!std::isfinite(normalized.hi))return true;
+    const auto residual=exact_difference(normalized.hi,reference);
+    if(!std::isfinite(residual.hi))return true;
+    double upper=std::abs(residual.hi);
+    upper=upward_nonnegative_sum(upper,std::abs(residual.lo));
+    upper=upward_nonnegative_sum(upper,std::abs(normalized.lo));
+    return upper>skin;
+}
+
+[[nodiscard]] inline bool face_residual_exceeds_skin(
+    const Bounds& current,const Bounds& reference,
+    ccp::live::Vec3 translation,const Reach& reach) {
+    return face_residual_exceeds_skin(current.min.x,translation.x,
+                                      reference.min.x,reach.skin) ||
+           face_residual_exceeds_skin(current.max.x,translation.x,
+                                      reference.max.x,reach.skin) ||
+           face_residual_exceeds_skin(current.min.y,translation.y,
+                                      reference.min.y,reach.skin) ||
+           face_residual_exceeds_skin(current.max.y,translation.y,
+                                      reference.max.y,reach.skin) ||
+           face_residual_exceeds_skin(current.min.z,translation.z,
+                                      reference.min.z,reach.skin) ||
+           face_residual_exceeds_skin(current.max.z,translation.z,
+                                      reference.max.z,reach.skin);
+}
+
 [[nodiscard]] inline bool compatible(const Bounds& a, const Bounds& b) {
     return (a.mask & b.category) != 0 && (b.mask & a.category) != 0;
 }

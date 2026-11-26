@@ -53,9 +53,9 @@ public:
     void initialize(const std::vector<Bounds>& input,
                     const std::vector<Reach>& reach) {
         validate(input,reach);
-        reach_=reach;
-        reference_=input;
-        buildAll();
+        std::vector<Reach> newReach=reach;
+        buildAll(input,newReach);
+        reach_=std::move(newReach);
         initialized_=true;
     }
     void reset() noexcept {
@@ -110,7 +110,8 @@ public:
                 if(!std::isfinite(x))
                     throw std::overflow_error(
                         "RBC spatial reference transform overflow");
-            if(face_motion(reference_[i],n)>reach_[i].skin)
+            if(face_residual_exceeds_skin(current[i],reference_[i],
+                                          cumulativeShift,reach_[i]))
                 dirty.push_back(i);
             normalized.push_back(n);
         }
@@ -121,8 +122,7 @@ public:
         // not a frozen V4 or publication claim.
         if(dirty.size()>=std::max<std::size_t>(8,current.size()/4)
            && !dirty.empty()) {
-            reference_=std::move(normalized);
-            result.build_comparisons=buildAll();
+            result.build_comparisons=buildAll(std::move(normalized),reach_);
             result.global_rebuilt=true;
         } else {
             // Updating one dirty vertex only invalidates the potential
@@ -202,35 +202,42 @@ private:
             ++potential_count_;
         }
     }
-    std::size_t buildAll() {
+    std::size_t buildAll(std::vector<Bounds> newReference,
+                         const std::vector<Reach>& newReach) {
         std::vector<Bounds> envelopes;
-        envelopes.reserve(reference_.size());
-        for(std::size_t i=0;i<reference_.size();++i)
-            envelopes.push_back(envelope(reference_[i],reach_[i]));
-        // Only publish after all envelope construction succeeded.
-        envelopes_=std::move(envelopes);
-        adjacency_.assign(reference_.size(),{});
-        potential_count_=0;
-        std::vector<std::size_t> order(reference_.size());
+        envelopes.reserve(newReference.size());
+        for(std::size_t i=0;i<newReference.size();++i)
+            envelopes.push_back(envelope(newReference[i],newReach[i]));
+        std::vector<std::set<std::size_t>> adjacency(newReference.size());
+        std::size_t potentialCount=0;
+        std::vector<std::size_t> order(newReference.size());
         std::iota(order.begin(),order.end(),std::size_t{0});
         std::sort(order.begin(),order.end(),[&](std::size_t a,std::size_t b){
-            if(envelopes_[a].min.x!=envelopes_[b].min.x)
-                return envelopes_[a].min.x<envelopes_[b].min.x;
-            return reference_[a].id<reference_[b].id;
+            if(envelopes[a].min.x!=envelopes[b].min.x)
+                return envelopes[a].min.x<envelopes[b].min.x;
+            return newReference[a].id<newReference[b].id;
         });
         std::vector<std::size_t> active;
         std::size_t tests=0;
         for(std::size_t i:order) {
-            const Bounds& a=envelopes_[i];
+            const Bounds& a=envelopes[i];
             active.erase(std::remove_if(active.begin(),active.end(),
-               [&](std::size_t j){return envelopes_[j].max.x<a.min.x;}),
+               [&](std::size_t j){return envelopes[j].max.x<a.min.x;}),
                active.end());
             for(std::size_t j:active) {
                 ++tests;
-                if(overlap(a,envelopes_[j])) link(i,j);
+                if(overlap(a,envelopes[j])) {
+                    adjacency[i].insert(j);
+                    adjacency[j].insert(i);
+                    ++potentialCount;
+                }
             }
             active.push_back(i);
         }
+        reference_=std::move(newReference);
+        envelopes_=std::move(envelopes);
+        adjacency_=std::move(adjacency);
+        potential_count_=potentialCount;
         ++total_global_builds_;
         return tests;
     }

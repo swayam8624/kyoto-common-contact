@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kyoto / Contact Atlas</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--ink:#e9f1f4;--muted:#a0b1bc;--line:#263640;--accent:#83eddd}
+*{box-sizing:border-box}body{margin:0;background:#0a141c;color:var(--ink);font:15px/1.45 system-ui,sans-serif}main{max-width:1520px;margin:auto;padding:26px clamp(16px,3vw,50px)}header{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:17px}.identity{color:var(--accent);letter-spacing:.18em;text-transform:uppercase;font:650 11px/1.4 monospace}h1{font:400 clamp(35px,5vw,65px)/1 Georgia,serif;margin:7px 0 0;letter-spacing:-.04em}nav{display:flex;flex-wrap:wrap;gap:3px}button,select{background:#15262f;color:var(--ink);border:1px solid #354955;border-radius:5px;padding:9px 12px;font:inherit}button{cursor:pointer}button[aria-pressed=true]{color:#0b2528;background:var(--accent);border-color:var(--accent)}
+#stage{height:clamp(340px,61vh,760px);min-height:310px;position:relative;border:1px solid var(--line);overflow:hidden;isolation:isolate;background:#101e29}canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}.readouts{position:absolute;inset:18px 19px auto;display:grid;grid-template-columns:1fr 1fr;gap:38px;pointer-events:none}.readout strong{display:block;font:500 clamp(15px,2vw,24px)/1.1 Georgia,serif;text-shadow:0 1px 5px #000}.readout small{display:block;margin-top:6px;font:12px/1.4 monospace;color:#c7d6dc}.divider{position:absolute;inset:0 auto 0 50%;border-left:1px solid #819ba851;pointer-events:none}.legend{position:absolute;inset:auto auto 20px 20px;min-width:175px;pointer-events:none}.ramp{height:5px;margin:5px 0;background:linear-gradient(90deg,#4942ad,#287ee4,#1ee0d6,#a5ef68,#ffe066,#fb6980);width:220px}.range{display:flex;justify-content:space-between;font:11px monospace;color:#d7e3e9}.transport{display:flex;align-items:center;gap:12px;margin:11px 0}.transport input{flex:1;min-width:40px;accent-color:var(--accent)}#frame{font:12px monospace;min-width:95px;text-align:right}.meta{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--muted);font-size:13px}.meta p{margin:0}a{color:var(--accent)}[hidden]{display:none!important}.error{padding:2em;color:#fee1d8}.capture main{padding:0;max-width:none}.capture header,.capture .transport,.capture .meta{display:none}.capture #stage{height:100vh;border:0}.capture .readouts{inset:26px 29px auto;gap:58px}.capture .legend{left:29px;bottom:26px}
+@media(max-width:750px){header{display:block}nav{margin-top:13px}main{padding-top:18px}.meta{align-items:start;flex-direction:column}.readouts{gap:24px;inset:12px 10px auto}.readout small{font-size:10px}button,select{font-size:13px;padding:8px}.legend{left:14px;bottom:14px}.ramp{width:166px}}
+</style>
+<main>
+  <header><div><div class="identity">Kyoto research · archived native trajectories</div><h1>Contact atlas</h1></div>
+    <nav aria-label="View"><button data-mode="contour" aria-pressed="true">Contours</button><button data-mode="particles" aria-pressed="false">Particle motion</button><button data-mode="audit" aria-pressed="false">Geometry comparison</button><button data-mode="timing" aria-pressed="false">Solver timing</button><button data-mode="terrain" aria-pressed="false">Workload map</button></nav>
+  </header>
+  <section id="stage" aria-label="Interactive 3D simulation replay"><canvas aria-label="3D mesh. Drag to orbit and scroll to zoom."></canvas><div class="divider" hidden></div><div class="readouts"><div class="readout" id="left"></div><div class="readout" id="right" hidden></div></div><div class="legend"><span id="field"></span><div class="ramp"></div><div class="range"><span>0</span><span id="extent"></span></div></div></section>
+  <div class="transport"><button id="play">Play</button><input type="range" id="timeline" min="0" value="0" aria-label="Recorded frame"><output id="frame"></output></div>
+  <div class="meta"><p id="scope"></p><label id="take-label">Trajectory <select id="take"><option value="rounded_fold_relax">Rounded fold</option><option value="fold_over">Driven fold</option><option value="prefold_relax">Overlapping control</option></select></label><label id="material-label" hidden>Material <select id="material"><option value="sponge">Sponge</option><option value="cloth">Cloth</option><option value="cushion">Cushion</option><option value="soft_ball">Soft ball</option><option value="spring">Spring</option><option value="mixed">Mixed</option></select></label><a href="https://github.com/swayam8624/kyoto-common-contact" target="_blank" rel="noopener">Kyoto source</a></div>
+</main>
+<script id="atlas-data" type="application/json">__ATLAS_DATA__</script>
+<script>__THREE_RUNTIME__</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("atlas-data").textContent);
+const get = id => document.getElementById(id);
+const stage = get("stage"), canvas = stage.querySelector("canvas");
+const gradient = [0x4942ad,0x287ee4,0x1ee0d6,0xa5ef68,0xffe066,0xfb6980].map(c=>new THREE.Color(c));
+const rgb = gradient.map(c=>`vec3(${c.r.toFixed(6)},${c.g.toFixed(6)},${c.b.toFixed(6)})`);
+const shaderPalette = `
+vec3 spectral(float t){t=clamp(t,0.,1.)*5.;
+${rgb.slice(0,-1).map((c,i)=>`if(t<${i+1}.)return mix(${c},${rgb[i+1]},t-${i}.);`).join("\n")}
+return ${rgb.at(-1)};}`;
+function fieldMaterial(contours) {
+  const material = new THREE.MeshStandardMaterial({side:THREE.DoubleSide,roughness:.52,metalness:.13});
+  const limit = {value:1};
+  material.onBeforeCompile = shader => {
+    shader.uniforms.fieldLimit = limit;
+    shader.vertexShader = "attribute float scalar; varying float vScalar;\n" + shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nvScalar=scalar;");
+    shader.fragmentShader = `varying float vScalar; uniform float fieldLimit; ${shaderPalette}\n` + shader.fragmentShader.replace("#include <color_fragment>",`
+      float t=clamp(vScalar/fieldLimit,0.,1.);
+      vec3 fieldColor=spectral(t);
+      ${contours ? `float level=t*12.;float band=min(fract(level),1.-fract(level));
+      float contour=(1.-smoothstep(.018,.024+min(.065,fwidth(level)),band))*step(.003,t)*step(t,.997);
+      fieldColor=mix(fieldColor,vec3(.82,1.,.99),.52*contour);` : ""}
+      diffuseColor.rgb=fieldColor;`);
+  };
+  material.customProgramCacheKey = () => contours ? "isolines" : "field";
+  return {material, limit};
+}
+function extent(cases, key) {
+  const values = cases.flatMap(item=>item[key].flat()).sort((a,b)=>a-b);
+  return Math.max(key === "strain" ? 1 : .001,values[Math.floor((values.length-1)*.985)]);
+}
+const scale = {strain:extent([data.rounded_fold_relax,data.prefold_relax,data.fold_over,data.timing],"strain"),motion:extent([data.rounded_fold_relax,data.prefold_relax,data.fold_over],"motion")};
+const names = {rounded_fold_relax:"Prepared rounded fold",prefold_relax:"Initially overlapping control",fold_over:"Driven fold from flat sheets"};
+const modes = {
+  contour:"Maximum incident edge-length change vs initial mesh, interpolated on each triangle.",
+  particles:"Native mesh vertices. Trails connect the preceding ten recorded positions of sampled vertices.",
+  audit:"Matched camera and timeline. The two runs start from different prepared geometries. Counts are strict endpoint piercings.",
+  timing:"Run 3 fold replay. Both policies match SAP positions. Timings vary by frame and came from audit-off runs.",
+  terrain:"Run 2 query geomeans, four seed bundles per cell. Height is log₂(V4 time ÷ Flat time). The translucent plane marks parity."
+};
+let renderer;
+try { renderer = new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true}); }
+catch (error) { stage.innerHTML='<p class="error">WebGL could not start. Open the accompanying MP4 clips to see the recorded comparisons.</p>'; throw error; }
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.setScissorTest(true);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.02;
+const camera = new THREE.PerspectiveCamera(33,1,.04,150);
+camera.up.set(0,0,1);
+function view(item) {
+  const scene = new THREE.Scene();
+  scene.background=new THREE.Color(0x101e29);
+  scene.fog = new THREE.FogExp2(0x101e29,.032);
+  scene.add(new THREE.HemisphereLight(0xe9f7ff,0x687395,1.45));
+  for (const [color,power,position] of [[0xfff1dc,2.8,[2,-4,7]],[0x8bd9ff,1.8,[-3,5,4]]]) {
+    const light=new THREE.DirectionalLight(color,power);light.position.set(...position);scene.add(light);
+  }
+  const grid = new THREE.GridHelper(24,48,0x3b5a66,0x2b414e);grid.rotation.x=Math.PI/2;grid.position.z=-.01;grid.material.transparent=true;grid.material.opacity=.48;scene.add(grid);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setIndex(item.triangles);
+  geometry.setAttribute("position",new THREE.BufferAttribute(new Float32Array(item.points[0]),3));
+  geometry.setAttribute("scalar",new THREE.BufferAttribute(new Float32Array(item.strain[0]),1));
+  const field=fieldMaterial(true);
+  const cloth = new THREE.Mesh(geometry,field.material); cloth.frustumCulled=false;scene.add(cloth);
+  const spheres = item.spheres[0].map(()=> {
+    const ball=new THREE.Mesh(new THREE.SphereGeometry(1,40,24), new THREE.MeshStandardMaterial({color:0x728a9c,metalness:.69,roughness:.33,transparent:true,opacity:.86}));scene.add(ball);return ball;
+  });
+  const pointGeometry=new THREE.BufferGeometry();pointGeometry.setAttribute("position",geometry.attributes.position);
+  const pointColors=new THREE.BufferAttribute(new Float32Array(item.points[0].length),3);pointGeometry.setAttribute("color",pointColors);
+  const pointMaterial=new THREE.PointsMaterial({size:.106,vertexColors:true,transparent:true,opacity:.98,depthWrite:false,toneMapped:false});
+  pointMaterial.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace("#include <alphatest_fragment>",
+      "diffuseColor.a *= 1. - smoothstep(.30,.50,length(gl_PointCoord-.5));\n#include <alphatest_fragment>");
+  };
+  const points=new THREE.Points(pointGeometry,pointMaterial);points.frustumCulled=false;scene.add(points);
+  const trailGeometry=new THREE.BufferGeometry();const trail=new THREE.LineSegments(trailGeometry,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.73,depthWrite:false,toneMapped:false}));trail.frustumCulled=false;scene.add(trail);
+  const count=item.points[0].length/3;
+  trailGeometry.setAttribute("position",new THREE.BufferAttribute(new Float32Array(Math.ceil(count/4)*10*6),3));
+  trailGeometry.setAttribute("color",new THREE.BufferAttribute(new Float32Array(Math.ceil(count/4)*10*6),3));
+  return {scene, item, cloth, field, geometry, spheres, points, pointColors, trail, trailGeometry};
+}
+const views=Object.fromEntries(["rounded_fold_relax","prefold_relax","fold_over","timing"].map(key=>[key,view(data[key])]));
+const timingTwin=view(data.timing);
+const terrains = new Map();
+function tag(text,color="#d1e5eb",size=1) {
+  const plate=document.createElement("canvas");plate.width=320;plate.height=88;
+  const ctx=plate.getContext("2d");ctx.font="600 38px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.lineWidth=7;ctx.strokeStyle="#101e29";ctx.strokeText(text,160,44);
+  ctx.fillStyle=color;ctx.fillText(text,160,44);
+  const texture=new THREE.CanvasTexture(plate);texture.colorSpace=THREE.SRGBColorSpace;
+  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,depthTest:false,toneMapped:false}));
+  sprite.scale.set(1.8*size,.5*size,1);return sprite;
+}
+function terrainFor(material) {
+  if(terrains.has(material))return terrains.get(material);
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x101e29);
+  scene.add(new THREE.HemisphereLight(0xe6ffff,0x5a6a9c,2.1));
+  const light=new THREE.DirectionalLight(0xffffff,2.2);light.position.set(5,-7,12);scene.add(light);
+  const plane=new THREE.Mesh(new THREE.PlaneGeometry(5.5,5.5),new THREE.MeshBasicMaterial({color:0x79b4be,transparent:true,opacity:.16,side:THREE.DoubleSide,depthWrite:false}));scene.add(plane);
+  const grid=new THREE.GridHelper(5.5,3,0x63909d,0x63909d);grid.rotation.x=Math.PI/2;grid.material.transparent=true;grid.material.opacity=.32;scene.add(grid);
+  const budgets=[128,512,1024], regimes=["rapid","shear","impact"];
+  for(const [i,budget] of budgets.entries()){
+    const marker=tag(String(budget));marker.position.set((i-1)*1.75,-3.05,0);scene.add(marker);
+    for(const [j,regime] of regimes.entries()){
+      const value=data.terrain[`${material}/${regime}/${budget}`];
+      const height=Math.log2(value)*1.77;
+      const positive=value>=1, color=positive?0x36e3cd:0xf06d8c;
+      const prism=new THREE.Mesh(new THREE.BoxGeometry(.99,.99,Math.max(.025,Math.abs(height))),new THREE.MeshStandardMaterial({color,roughness:.55,metalness:.12}));
+      prism.position.set((i-1)*1.75,(j-1)*1.75,height/2);scene.add(prism);
+      const edges=new THREE.LineSegments(new THREE.EdgesGeometry(prism.geometry),new THREE.LineBasicMaterial({color:positive?0x91ffde:0xffb1c1,transparent:true,opacity:.55}));prism.add(edges);
+      const marker=tag(`${value.toFixed(Math.abs(value-1)<.015?3:2)}×`,positive?"#c2ffee":"#ffd0dc",.87);
+      marker.position.set(prism.position.x,prism.position.y,positive?height+.24:height-.23);scene.add(marker);
+    }
+  }
+  for(const [j,regime] of regimes.entries()){
+    const marker=tag(regime);marker.position.set(-3.52,(j-1)*1.75,0);scene.add(marker);
+  }
+  terrains.set(material,scene);return scene;
+}
+let mode="contour", take="rounded_fold_relax", frame=29, angle=-.96, elevation=.54, zoom=1, running=false, last=0;
+let fit;
+function fitViews(visible) {
+  const box=new THREE.Box3(), points=[];
+  for(const {item} of visible) for(const positions of item.points) for(let i=0;i<positions.length;i+=3){
+    const point=new THREE.Vector3().fromArray(positions,i);box.expandByPoint(point);points.push(point);
+  }
+  const center=box.getCenter(new THREE.Vector3());
+  return {center, offsets:points.map(p=>p.sub(center))};
+}
+function activeViews(){return mode==="audit"?[views.rounded_fold_relax,views.prefold_relax]:mode==="timing"?[views.timing,timingTwin]:[views[take]];}
+function update(view, index) {
+  const {item,geometry,field,spheres,cloth,points,pointColors,trail,trailGeometry}=view;
+  const particleMode=mode==="particles", key=particleMode?"motion":"strain", cap=scale[key];
+  geometry.attributes.position.array.set(item.points[index]);geometry.attributes.position.needsUpdate=true;
+  geometry.attributes.scalar.array.set(item[key][index]);geometry.attributes.scalar.needsUpdate=true;
+  field.limit.value=cap;cloth.visible=!particleMode;
+  if(cloth.visible) geometry.computeVertexNormals();
+  item.spheres[index].forEach(({center,radius},i)=>{spheres[i].position.set(...center);spheres[i].scale.setScalar(radius);});
+  points.visible=trail.visible=particleMode;
+  if(!particleMode)return;
+  const color=new THREE.Color(), motion=item.motion[index];
+  const tint=(value)=>{const t=Math.min(4.999,value/cap*5), k=Math.floor(t);return color.copy(gradient[k]).lerp(gradient[k+1],t-k);};
+  motion.forEach((value,i)=>{tint(value);pointColors.setXYZ(i,color.r,color.g,color.b);});pointColors.needsUpdate=true;
+  const pos=trailGeometry.attributes.position,col=trailGeometry.attributes.color;
+  let cursor=0;
+  for(let i=0;i<motion.length;i+=4)for(let n=Math.max(0,index-10);n<index;n++){
+    for(const f of [n,n+1]){
+      const p=item.points[f];tint(item.motion[f][i]);const falloff=.22+.078*(10-index+f);
+    pos.setXYZ(cursor,p[i*3],p[i*3+1],p[i*3+2]);col.setXYZ(cursor++,color.r*falloff,color.g*falloff,color.b*falloff);
+    }
+  }
+  pos.needsUpdate=col.needsUpdate=true;trailGeometry.setDrawRange(0,cursor);
+}
+function label(el,title,line){const strong=document.createElement("strong"), small=document.createElement("small");strong.textContent=title;small.textContent=line;el.replaceChildren(strong,small);}
+function paint(){
+  const visible=activeViews(), split=visible.length===2, width=canvas.clientWidth,height=canvas.clientHeight;
+  if(!width||!height)return;
+  renderer.setSize(width,height,false);
+  if(mode==="terrain"){
+    const material=get("material").value, name=get("material").selectedOptions[0].text;
+    const distance=Math.max(14,13.2/(width/height))*zoom;
+    const tilt=elevation+.11;
+    camera.position.set(Math.cos(angle)*distance*Math.cos(tilt),Math.sin(angle)*distance*Math.cos(tilt),distance*Math.sin(tilt));
+    camera.aspect=width/height;camera.lookAt(-.35,-.15,0);camera.updateProjectionMatrix();
+    renderer.setViewport(0,0,width,height);renderer.setScissor(0,0,width,height);renderer.render(terrainFor(material),camera);
+    label(get("left"),`${name} · held-out queries`,"V4 time ÷ Flat time · Above the plane favors Flat · Below favors V4");
+    return;
+  }
+  const {center,offsets}=fit;
+  const sw=split?Math.floor(width/2):width, aspect=sw/height;
+  const direction=new THREE.Vector3(Math.cos(angle)*Math.cos(elevation),Math.sin(angle)*Math.cos(elevation),Math.sin(elevation));
+  const right=new THREE.Vector3().crossVectors(camera.up,direction).normalize();
+  const up=new THREE.Vector3().crossVectors(direction,right);
+  const vertical=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  let distance=0;
+  for(const point of offsets){
+    const lateral=Math.abs(point.dot(right))/(vertical*aspect*.86);
+    const rise=Math.abs(point.dot(up))/(vertical*.74);
+    distance=Math.max(distance,point.dot(direction)+Math.max(lateral,rise));
+  }
+  camera.position.copy(center).addScaledVector(direction,distance*zoom);
+  camera.aspect=aspect;camera.lookAt(center);camera.updateProjectionMatrix();
+  for(const [i,target] of visible.entries()){
+    renderer.setViewport(i*sw,0,sw,height);renderer.setScissor(i*sw,0,sw,height);
+    update(target,frame);renderer.render(target.scene,camera);
+  }
+  const item=visible[0].item, line=(d)=>`${d.piercings[frame].toLocaleString()} endpoint piercings · ${d.corrections[frame].toLocaleString()} self-contact corrections`;
+  get("right").hidden=stage.querySelector(".divider").hidden=!split;
+  if(mode==="audit"){
+    label(get("left"),names.rounded_fold_relax,line(item));label(get("right"),names.prefold_relax,line(visible[1].item));
+  } else if(mode==="timing"){
+    for(const [id,name,policy] of [["left","Frozen V4","frozen_v4"],["right","RBC Flat","rbc_flat"]]){
+      const [step,broad]=item.metrics[policy][frame];label(get(id),name,`${step.toFixed(2)} ms step · ${broad.toFixed(2)} ms broad phase`);
+    }
+  } else label(get("left"),names[take],line(item));
+  get("timeline").value=frame;get("frame").textContent=`Frame ${frame+1} / ${item.points.length}`;
+}
+function setMode(next){
+  mode=next;
+  const workload=mode==="terrain";
+  get("material-label").hidden=!workload;
+  stage.querySelector(".legend").hidden=workload;
+  document.querySelector(".transport").hidden=workload;
+  if(workload){get("right").hidden=stage.querySelector(".divider").hidden=true;running=false;get("play").textContent="Play";}
+  fit=fitViews(activeViews());const end=activeViews()[0].item.points.length-1;
+  frame=Math.min(frame,end);get("timeline").max=end;
+  const result=data.summary.frozen_v4_over_rbc_flat;
+  const audit=data.audit.prefold_relax;
+  const details=mode==="timing"?` Nine-scene whole-step geometric mean V4 ÷ Flat ${result.geometric_mean_baseline_over_flat.toFixed(3)}×.`
+    :mode==="audit"?` The control started with ${audit.original_initial_configuration_intersecting_pairs} intersecting pairs.`:"";
+  get("scope").textContent=modes[mode]+details;
+  get("take-label").hidden=workload||activeViews().length===2;
+  document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===mode)));
+  get("field").textContent=mode==="particles"?"Vertex motion per saved frame":"Edge-length change";
+  get("extent").textContent=mode==="particles"?`${scale.motion.toFixed(3)}+ units/frame`:`${scale.strain.toFixed(1)}+ %`;
+  paint();
+}
+function seek(index){frame=Math.max(0,Math.min(Number(get("timeline").max),Math.round(index)));paint();}
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+get("take").onchange=e=>{take=e.target.value;setMode(mode);};get("timeline").oninput=e=>seek(Number(e.target.value));
+get("material").onchange=paint;
+get("play").onclick=()=>{running=!running;last=0;get("play").textContent=running?"Pause":"Play";};
+let drag;
+canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);};canvas.onlostpointercapture=()=>drag=null;
+canvas.onpointermove=e=>{if(!drag)return;angle-=(e.clientX-drag[0])*.007;elevation=Math.max(.18,Math.min(1.42,elevation+(e.clientY-drag[1])*.007));drag=[e.clientX,e.clientY];paint();};
+canvas.addEventListener("wheel",e=>{e.preventDefault();zoom=Math.max(.44,Math.min(2.4,zoom*Math.exp(e.deltaY*.001)));paint();},{passive:false});
+new ResizeObserver(paint).observe(stage);
+function animate(time){if(running&&time-last>48){last=time;seek((frame+1)%(Number(get("timeline").max)+1));}requestAnimationFrame(animate);}
+setMode(mode);requestAnimationFrame(animate);
+window.atlas={setMode,seek,shot({mode:next,frame:index,azimuth=-.96,distance=1}){
+  document.body.classList.add("capture");angle=azimuth;zoom=distance;
+  if(mode!==next)setMode(next);
+  if(mode==="terrain"){
+    const select=get("material");select.selectedIndex=Math.min(select.length-1,Math.floor(index/30));paint();
+  }else seek(index);
+}};
+</script>
+</html>

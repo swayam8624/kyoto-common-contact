@@ -1,5 +1,13 @@
 # Kyoto Collision Broad-Phase — validated CPU core and visual evidence
 
+The [five-run Reach Budget Calculus study](docs/research/rbc/FROZEN_FINAL_RESULT.md)
+records the scoped whole-step result, the adverse external cloth replay,
+and the numerical limits of the experimental frontiers.
+
+The [Contact Atlas](docs/research/rbc/VISUAL_ATLAS.md) turns the archived
+measurements into interactive surface contours, particle trails, synchronized
+geometry and solver comparisons, and a 3D workload map.
+
 ## Measured benchmark observatory (19 November 2026)
 
 The small five-policy cloth GIF is a **physical consistency test**, not a

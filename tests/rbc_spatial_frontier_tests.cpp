@@ -200,6 +200,64 @@ void rejects_identity_and_bad_geometry() {
     invalid([&]{(void)f.query_translated(
         b,{std::numeric_limits<double>::infinity(),0,0});});
 }
+void failed_bulk_build_preserves_certificate() {
+    std::vector<Bounds> boxes;
+    std::vector<Reach> reach;
+    for(int i=0;i<32;++i){
+        boxes.push_back(make(200+i,3.*i,0,0,.01));
+        reach.push_back({0.,1.});
+    }
+    CertifiedSpatialFrontier f;f.initialize(boxes,reach);
+    // Force the bulk path, then make envelope construction fail at DBL_MAX.
+    for(int i=0;i<8;++i){
+        const double center=i==0?100.:i==1?101.5:200.+3.*i;
+        const double old=(boxes[i].min.x+boxes[i].max.x)*.5;
+        move(boxes[i],center-old,0,0);
+    }
+    boxes[7].min.x=std::numeric_limits<double>::max();
+    boxes[7].max.x=std::numeric_limits<double>::max();
+    bool threw=false;
+    try{(void)f.query(boxes);}catch(const std::overflow_error&){threw=true;}
+    demand(threw,"bulk rebuild did not reject an overflowing envelope");
+
+    // Repair the coordinate that made the attempted build overflow. This
+    // leaves fewer than the bulk threshold dirty in either valid state.
+    boxes[7]=make(207,21,0,0,.01);
+    // Both objects stay within their one-unit skins, but now touch. A failed
+    // build must not publish the attempted reference without its pair graph.
+    for(int i=0;i<2;++i){
+        const double old=(boxes[i].min.x+boxes[i].max.x)*.5;
+        move(boxes[i],100.75-old,0,0);
+    }
+    const auto got=f.query(boxes);
+    demand(got.pairs==ccp::rbc::exhaustive(boxes,reach),
+           "failed bulk rebuild poisoned spatial certificate state");
+}
+void rounded_face_motion_forces_repair() {
+    const double tiny=1e-17;
+    const std::vector<Reach> reach{{0.,1.},{0.,0.}};
+    {
+        std::vector<Bounds> boxes{make(1,-1,0,0,0),make(2,tiny,0,0,0)};
+        CertifiedSpatialFrontier f;f.initialize(boxes,reach);
+        demand(f.potential_pairs()==0,
+               "rounding regression reference unexpectedly stored a pair");
+        boxes[0]=make(1,tiny,0,0,0);
+        const auto q=f.query(boxes);
+        demand(q.pairs==ccp::rbc::exhaustive(boxes,reach),
+               "rounded untranslated face motion omitted a current pair");
+    }
+    {
+        std::vector<Bounds> boxes{make(1,-1,0,0,0),make(2,2*tiny,0,0,0)};
+        CertifiedSpatialFrontier f;f.initialize(boxes,reach);
+        demand(f.potential_pairs()==0,
+               "translated rounding regression reference unexpectedly stored a pair");
+        boxes[0]=make(1,tiny,0,0,0);
+        boxes[1]=make(2,tiny,0,0,0);
+        const auto q=f.query_translated(boxes,{-tiny,0,0});
+        demand(q.pairs==ccp::rbc::exhaustive(boxes,reach),
+               "rounded translated face motion omitted a current pair");
+    }
+}
 } // namespace
 int main() {
     try{
@@ -209,6 +267,8 @@ int main() {
         randomized_dense_and_sparse();
         large_sparse_sap_oracle();
         rejects_identity_and_bad_geometry();
+        failed_bulk_build_preserves_certificate();
+        rounded_face_motion_forces_repair();
         return 0;
     } catch(const std::exception& e){
         std::cerr<<"FAIL RBC indexed frontier: "<<e.what()<<"\n";

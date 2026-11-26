@@ -90,9 +90,9 @@ code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px}
  <article class="stage focus" data-policy="rbc_flat"><div class="head"><strong>05 / RBC flat frontier</strong><span class="index">RESEARCH CANDIDATE</span></div><div class="viewport"></div><div class="metrics"><div class="row"><span class="num" data-step>—</span><span class="num" data-broad>—</span></div><div class="row mini"><span>Whole step (ms)</span><span>Broad phase (ms)</span></div><div class="row"><span class="mini" data-contacts>—</span><span class="valid" data-audit>Validating</span></div></div></article>
  <article class="note"><div class="kicker">What you are seeing</div><h2>A real solver experiment, not an animation trick</h2>
    <p>Each of these panels displays the same real particle positions and topology produced by independently advancing the five candidate-pair algorithms. Their runtimes are measured separately.</p>
-   <p>The rounded U-fold is a <strong>deliberately prepared, initially nonintersecting</strong> mesh. A valid broad phase must leave the physics trajectory unchanged; it does not magically produce a less folded cloth.</p>
+   <p id="source-scenario"></p>
    <p>The geometry counter checks strict nonlocal edge–triangle piercings at the <strong>end of each simulation frame</strong>. It is not a swept CCD or penetration-depth proof.</p>
-   <div class="legend"><span class="swatch"><span class="dot" style="background:#399bb0"></span>Folded original sheet</span><span class="swatch"><span class="dot" style="background:#db9168"></span>Second real sheet</span><span class="swatch"><span class="dot" style="background:#8191ac"></span>Moving obstacles</span></div>
+   <div class="legend"><span class="swatch"><span class="dot" style="background:#399bb0"></span>First sheet</span><span class="swatch"><span class="dot" style="background:#db9168"></span>Second sheet</span><span class="swatch"><span class="dot" style="background:#8191ac"></span>Moving obstacles</span></div>
  </article>
 </div>
 <div class="audit">
@@ -109,6 +109,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const data=JSON.parse(document.getElementById('native-evidence').textContent);
+const scenarioDescriptions={
+ rounded_fold_relax:'Prepared rounded U-fold with initially separated layers.',
+ prefold_relax:'Prepared overlapping fold used as a negative control.',
+ fold_over:'Driven fold-over starting from flat sheets.'
+};
+document.getElementById('source-scenario').textContent=
+ scenarioDescriptions[data.header.scenario] ?? `Native scenario ${data.header.scenario}`;
 const names=['sap_rebuild','global_guard','frozen_v4','rbc_indexed','rbc_flat'];
 const order=names.map(n=>document.querySelector('[data-policy="'+n+'"]'));
 const mainFrames=data.policies.sap_rebuild;

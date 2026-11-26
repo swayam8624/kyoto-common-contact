@@ -28,8 +28,6 @@ namespace fs=std::filesystem;
 using ccp::materials::World;
 constexpr std::array<const char*,5> kinds={
  "cloth","sponge","cushion","soft_ball","spring"};
-constexpr std::array<const char*,6> regimes={
- "baseline","compression","shear","impact","rapid","relax"};
 struct Meta {
  int id{},kind{},first{},count{};
  std::string regime;

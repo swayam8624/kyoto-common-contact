@@ -44,3 +44,14 @@ These ratios are a necessary **warning about per-scene timing variability**. The
 This document records the user's terminal log and prior repository evidence. The original Mac Run-1 JSON, CSV timing traces and SHA manifest were **not separately uploaded into this conversation**, so all computed A/A summary statistics here are derived from the *rounded log*, not an independent reanalysis of original source bytes. Before submission, archive the exact native outputs and calculate uncertainty using the raw per-scene/repetition traces.
 
 See `FINAL_FIVE_RUN_CONTRACT.md` for publication acceptance gates and the final four-run plan.
+
+## Local archival receipt, 23 November 2026
+
+The original JSON report, console transcript, 36 native CSVs and scene logs,
+source manifest, source snapshots, and exact replay executable were bundled
+locally as `output/rbc-final-run01-evidence.tar.gz`. All 36 input and 36 CSV
+hashes, the manifest hash, and the replay executable hash matched their Run 1
+receipts. The compressed archive passed its integrity check and contains 115
+entries. Its SHA-256 is
+`c4a6a03edf9e765ad37fd67fe0e5b8e3f08c0a9eba2b11125a5c8efd5b4f2f0a`.
+The archive is stored in the Git-ignored local output tree.
