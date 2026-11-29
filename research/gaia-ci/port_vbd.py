@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Additional narrowly scoped VBD portability patches, after port_cpu.py."""
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1]).resolve()
+modules = root / "Simulator/Modules"
+mf = root / "Simulator/3rdParty/MeshFrame2/MeshFrame/MeshFrame"
+
+def modify(path, fn):
+    original=path.read_text()
+    updated=fn(original)
+    if original==updated:
+        raise ValueError(f"no patch applied: {path}")
+    path.write_text(updated)
+
+def replace_once(s, a, b):
+    if s.count(a)!=1:
+        raise ValueError(f"expected one anchor: {a!r}")
+    return s.replace(a,b,1)
+
+def mesh_scalar(s):
+    s=replace_once(s,"template <typename DType, typename TVertexType, typename VertexType, typename HalfEdgeType, typename TEdgeType, typename EdgeType, typename HalfFaceType, typename FaceType, typename TetType>",
+                     "template <typename ScalarType, typename TVertexType, typename VertexType, typename HalfEdgeType, typename TEdgeType, typename EdgeType, typename HalfFaceType, typename FaceType, typename TetType>")
+    s,n=re.subn(r"typedef DType\s+DType;", "typedef ScalarType DType;",s)
+    if n!=1: raise ValueError("unexpected scalar typedef count")
+    return s
+
+def tet(s):
+    for old,new in (
+        ("Vec4BlockI GAIA::TetMeshFEM::tet(size_t i);","Vec4BlockI tet(size_t i);"),
+        ("int TetMeshFEM::checkExitFaceForward(const Vec3& rayDir, int32_t tetId, int32_t incomingFaceIdCurTet,","int checkExitFaceForward(const Vec3& rayDir, int32_t tetId, int32_t incomingFaceIdCurTet,"),
+        ("inline void TetMeshFEM::copyRepermutedVerts(Eigen::Matrix<FloatingType, 3, 4>& ptsPermuted3D,","inline void copyRepermutedVerts(Eigen::Matrix<FloatingType, 3, 4>& ptsPermuted3D,"),
+        ("Ds.block<3, 1>(0, iCol) =","Ds.derived().template block<3, 1>(0, iCol) ="),
+    ):
+        # The copy declaration and definition share their prefix; restrict to class.
+        if old.startswith("inline void TetMeshFEM::copyRepermutedVerts"):
+            i=s.index(old)
+            s=s[:i]+s[i:].replace(old,new,1)
+        else:
+            s=replace_once(s,old,new)
+    return s
+
+modify(mf/"TetMesh/basetmesh.h",mesh_scalar)
+modify(modules/"TetMesh/TetMeshFEM.h",tet)
+modify(modules/"VBDCloth/VBDBaseTriMesh.h",lambda s:replace_once(s,"void GAIA::VBDBaseTriMesh::clearGradient();","void clearGradient();"))
+modify(modules/"SolverUtils/NewtonAssembler.h",lambda s:replace_once(s,"for (Eigen::SparseMatrix<T>::InnerIterator it(mat, col);","for (typename Eigen::SparseMatrix<T>::InnerIterator it(mat, col);"))
+print("Applied VBD-specific declaration/template portability fixes.")
