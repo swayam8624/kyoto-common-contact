@@ -215,6 +215,16 @@ jobs:
           test "$(grep -h -c 'four-worker EE snapshot parity 1' receipts/concurrent/*.log | awk '{s+=$1} END {print s}')" = 48
           python3 research/gaia-ci/audit_receipts.py receipts/concurrent --prefix grid --canonical | tee receipts/concurrent-audit.json
           python3 research/gaia-ci/audit_scaling.py receipts/concurrent | tee receipts/concurrent-scaling.json
+      - name: Compile actual upstream VBD collision-batch integration
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C gaia-upstream restore Simulator/Modules/CollisionDetector/ClothContactDetector.cpp Simulator/Modules/VBDCloth/VBDClothPhysics.cpp
+          python3 research/gaia-ci/prepare_gaia.py gaia-upstream --vbd-hook
+          git -C gaia-upstream diff -- Simulator/Modules/VBDCloth/VBDClothPhysics.cpp > receipts/vbd-hook.patch
+          cmake -S research/gaia-ci -B gaia-vbd -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DGAIA_SOURCE="$PWD/gaia-upstream" -DKYOTO_COMPARE=ON -DKYOTO_VBD_COMPILE=ON 2>&1 | tee receipts/vbd-configure.log
+          cmake --build gaia-vbd --parallel 2 -- -k 0 2>&1 | tee receipts/vbd-build.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
