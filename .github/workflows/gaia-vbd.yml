@@ -7,6 +7,8 @@ on:
       - 'research/gaia-ci/gaia_bridge_snapshot.hpp'
       - 'research/gaia-ci/CMakeLists.txt'
       - 'research/gaia-ci/vbd_*'
+      - 'research/gaia-ci/audit_vbd_trajectory.py'
+      - 'research/gaia-ci/test_vbd_trajectory.py'
       - '.github/workflows/gaia-vbd.yml'
   workflow_dispatch:
 permissions:
@@ -20,6 +22,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Verify trajectory auditor before compiling
+        run: python3 -m unittest discover -s research/gaia-ci -p 'test_vbd_trajectory.py' -v
       - name: Install pinned-platform dependencies
         run: |
           sudo apt-get update
