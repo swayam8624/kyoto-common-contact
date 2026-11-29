@@ -41,6 +41,8 @@ def main():
                 raise ValueError(f"{stem}: incomplete scaling receipts")
             log = (args.directory/(stem+".log")).read_text().splitlines()
             for f in range(8):
+                if log.count(f"frame {f} geometry epoch guards passed") != 1:
+                    raise ValueError(f"{stem}: missing/duplicate epoch guard check at {f}")
                 for w in (1,2,4,8):
                     if log.count(f"frame {f} workers {w} baseline and snapshot parity 1") != 1:
                         raise ValueError(f"{stem}: missing/duplicate parity at {f},{w}")
