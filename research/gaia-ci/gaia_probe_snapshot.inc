@@ -29,15 +29,17 @@ static void order_ee(ClothEEContactQueryResult& r){
     auto key=[](const auto& p){return std::make_tuple(p.contactMeshId1,p.contactEdgeId1,p.contactMeshId2,p.contactEdgeId2);};
     std::sort(r.contactPts.begin(),r.contactPts.end(),[&](const auto& a,const auto& b){return key(a)<key(b);});
 }
-static void query_all(ClothContactDetector& d,std::ostream* o){
+static void query_all(ClothContactDetector& d,std::ostream* o,int workers=1){
+    if(workers<1 || workers>8)throw std::runtime_error("invalid worker count");
+    if(workers>1 && kyoto_gaia::phase!=0 && kyoto_gaia::phase!=3)throw std::runtime_error("parallel mutable replay forbidden");
     for(int m=0;m<d.numSimMeshes;++m){auto& mesh=*d.targetMeshes[m];
         for(int i=0;i<mesh.numVertices();++i){ClothVFContactQueryResult r;d.contactQueryVF(m,i,&r);if(o)vf_out(*o,0,m,i,r);}
         for(int i=0;i<mesh.numFaces();++i){ClothVFContactQueryResult r;d.contactQueryFV(m,i,&r);order_fv(r);if(o)vf_out(*o,1,m,i,r);}
         // Only EE queries are parallelized; VF maintains indexed face-link order.
-        if(kyoto_gaia::phase==3){
-            const int workers=4,n=mesh.numEdges();
-            std::vector<std::string> records(n);
-            std::array<std::exception_ptr,workers> errors{};
+        if(workers>1){
+            const int n=mesh.numEdges();
+            std::vector<std::string> records(o?n:0);
+            std::vector<std::exception_ptr> errors(workers);
             std::vector<std::thread> threads;
             for(int w=0;w<workers;++w)threads.emplace_back([&,w]{
                 try{for(int i=w;i<n;i+=workers){
@@ -62,6 +64,8 @@ int main(int argc,char** argv){
         auto p=std::make_shared<GAIA::ClothContactDetectorParameters>();p->maxQueryDis=.12f;p->supportFVQuery=true;
         GAIA::ClothContactDetector d(p);d.initialize(meshes,std::stoi(argv[3]));kyoto_gaia::Selector sel;
         std::string prefix=argv[4];std::ofstream timing(prefix+".csv");timing<<"frame,baseline_query_ms,kyoto_capture_batch_replay_ms,strict_equal\n";bool all=true;
+        std::ofstream scaling(prefix+"_scaling.csv");
+        scaling<<"frame,measurement,workers,repetition,baseline_or_publication_ms,snapshot_ms\\n";
         std::vector<GAIA::TVerticesMat> original;for(auto& m:meshes)original.emplace_back(m->positions());
         for(int f=0;f<8;++f){for(size_t m=0;m<meshes.size();++m){meshes[m]->positions()=original[m];for(int i=0;i<meshes[m]->numVertices();++i)meshes[m]->vertex(i)(2)+=.005f*f*std::sin(float(i+m));meshes[m]->updated=true;}d.updateBVH();
             std::ostringstream a,b,aa;a<<std::setprecision(17);b<<std::setprecision(17);aa<<std::setprecision(17);
@@ -69,11 +73,38 @@ int main(int argc,char** argv){
             d.resetFaceContactInfo();kyoto_gaia::capture();auto t2=Clock::now();query_all(d,nullptr);kyoto_gaia::prepare(d,sel);d.resetFaceContactInfo();query_all(d,nullptr);kyoto_gaia::finish();auto t3=Clock::now();
             // Untimed full-payload audit. Do not run a second selector build here.
             d.resetFaceContactInfo();query_all(d,&a);d.resetFaceContactInfo();query_all(d,&aa);if(a.str()!=aa.str())throw std::runtime_error("baseline A/A control differs");d.resetFaceContactInfo();kyoto_gaia::phase=2;kyoto_gaia::cursor.fill(0);query_all(d,&b);kyoto_gaia::finish();
-            // Preserve the serial replay audit; add an independent concurrent EE replay.
-            std::ostringstream parallel;parallel<<std::setprecision(17);
-            d.resetFaceContactInfo();kyoto_gaia::begin_snapshot(d);query_all(d,&parallel);kyoto_gaia::end_snapshot();
-            if(parallel.str()!=b.str())throw std::runtime_error("snapshot replay differs from sequential replay");
-            std::cout<<"frame "<<f<<" four-worker EE snapshot parity 1"<<std::endl;
+            // Matched worker counts and untimed payload checks. Geometry stays fixed.
+            // Timings include thread creation and canonical detector order, but not
+            // BVH updates, snapshot publication, capture or candidate selection.
+            auto p0=Clock::now();kyoto_gaia::begin_snapshot(d);auto p1=Clock::now();
+            kyoto_gaia::end_snapshot();
+            scaling<<f<<",publish_only,0,0,"<<std::chrono::duration<double,std::milli>(p1-p0).count()<<",1"<<std::endl;
+            for(int workers:{1,2,4,8}){
+                std::ostringstream baseline_parallel,replay_parallel;
+                baseline_parallel<<std::setprecision(17);replay_parallel<<std::setprecision(17);
+                d.resetFaceContactInfo();query_all(d,&baseline_parallel,workers);
+                if(baseline_parallel.str()!=a.str())throw std::runtime_error("parallel baseline differs from sequential baseline");
+                d.resetFaceContactInfo();kyoto_gaia::begin_snapshot(d);
+                query_all(d,&replay_parallel,workers);kyoto_gaia::end_snapshot();
+                if(replay_parallel.str()!=b.str())throw std::runtime_error("snapshot replay differs from sequential replay");
+                // Alternating A/B and B/A controls order effects. No serialization
+                // is included in the timed passes; face-contact reset is excluded.
+                auto run_ms=[&](bool use_snapshot){
+                    d.resetFaceContactInfo();
+                    if(use_snapshot)kyoto_gaia::begin_snapshot(d);
+                    auto start=Clock::now();query_all(d,nullptr,workers);auto stop=Clock::now();
+                    if(use_snapshot)kyoto_gaia::end_snapshot();
+                    return std::chrono::duration<double,std::milli>(stop-start).count();
+                };
+                for(int rep=0;rep<4;++rep){
+                    double baseline_ms,replay_ms;
+                    if((f+rep)%2==0){baseline_ms=run_ms(false);replay_ms=run_ms(true);}
+                    else{replay_ms=run_ms(true);baseline_ms=run_ms(false);}
+                    scaling<<f<<",matched_query,"<<workers<<','<<rep<<','<<baseline_ms<<','<<replay_ms<<std::endl;
+                }
+                std::cout<<"frame "<<f<<" workers "<<workers<<" baseline and snapshot parity 1"<<std::endl;
+                if(workers==4)std::cout<<"frame "<<f<<" four-worker EE snapshot parity 1"<<std::endl;
+            }
             std::ofstream(prefix+"_"+std::to_string(f)+"_baseline.txt")<<a.str();std::ofstream(prefix+"_"+std::to_string(f)+"_kyoto.txt")<<b.str();
             bool ok=a.str()==b.str();all&=ok;timing<<f<<','<<std::chrono::duration<double,std::milli>(t1-t).count()<<','<<std::chrono::duration<double,std::milli>(t3-t2).count()<<','<<ok<<'\n';std::cout<<"frame "<<f<<" strict parity "<<ok<<std::endl;
         }return all?0:2;
