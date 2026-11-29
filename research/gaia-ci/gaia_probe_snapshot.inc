@@ -65,7 +65,7 @@ int main(int argc,char** argv){
         GAIA::ClothContactDetector d(p);d.initialize(meshes,std::stoi(argv[3]));kyoto_gaia::Selector sel;
         std::string prefix=argv[4];std::ofstream timing(prefix+".csv");timing<<"frame,baseline_query_ms,kyoto_capture_batch_replay_ms,strict_equal\n";bool all=true;
         std::ofstream scaling(prefix+"_scaling.csv");
-        scaling<<"frame,measurement,workers,repetition,baseline_or_publication_ms,snapshot_ms\\n";
+        scaling<<"frame,measurement,workers,repetition,baseline_ms,snapshot_ms,publication_ms\\n";
         std::vector<GAIA::TVerticesMat> original;for(auto& m:meshes)original.emplace_back(m->positions());
         for(int f=0;f<8;++f){for(size_t m=0;m<meshes.size();++m){meshes[m]->positions()=original[m];for(int i=0;i<meshes[m]->numVertices();++i)meshes[m]->vertex(i)(2)+=.005f*f*std::sin(float(i+m));meshes[m]->updated=true;}d.updateBVH();
             std::ostringstream a,b,aa;a<<std::setprecision(17);b<<std::setprecision(17);aa<<std::setprecision(17);
@@ -78,7 +78,7 @@ int main(int argc,char** argv){
             // BVH updates, snapshot publication, capture or candidate selection.
             auto p0=Clock::now();kyoto_gaia::begin_snapshot(d);auto p1=Clock::now();
             kyoto_gaia::end_snapshot();
-            scaling<<f<<",publish_only,0,0,"<<std::chrono::duration<double,std::milli>(p1-p0).count()<<",1"<<std::endl;
+            scaling<<f<<",publish_only,0,0,,,"<<std::chrono::duration<double,std::milli>(p1-p0).count()<<std::endl;
             for(int workers:{1,2,4,8}){
                 std::ostringstream baseline_parallel,replay_parallel;
                 baseline_parallel<<std::setprecision(17);replay_parallel<<std::setprecision(17);
@@ -100,7 +100,7 @@ int main(int argc,char** argv){
                     double baseline_ms,replay_ms;
                     if((f+rep)%2==0){baseline_ms=run_ms(false);replay_ms=run_ms(true);}
                     else{replay_ms=run_ms(true);baseline_ms=run_ms(false);}
-                    scaling<<f<<",matched_query,"<<workers<<','<<rep<<','<<baseline_ms<<','<<replay_ms<<std::endl;
+                    scaling<<f<<",matched_query,"<<workers<<','<<rep<<','<<baseline_ms<<','<<replay_ms<<','<<std::endl;
                 }
                 std::cout<<"frame "<<f<<" workers "<<workers<<" baseline and snapshot parity 1"<<std::endl;
                 if(workers==4)std::cout<<"frame "<<f<<" four-worker EE snapshot parity 1"<<std::endl;
