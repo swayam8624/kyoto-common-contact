@@ -39,5 +39,11 @@ target_include_directories(gaia_probe PRIVATE "${M}" "${D}/CuMatrix" ${MESHFRAME
 target_compile_definitions(gaia_probe PRIVATE GAIA_NO_GUI KYOTO_CUMATRIX_HOST_ONLY KYOTO_GAIA_CLOTH_ONLY)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(gaia_probe PRIVATE -ferror-limit=0)
+  if(KYOTO_VBD_COMPILE)
+    # Upstream Windows template headers assume delayed instantiation.
+    # Keep this compatibility setting confined to the VBD port gate.
+    target_compile_options(gaia_probe PRIVATE -fms-extensions -fdelayed-template-parsing -Wno-register)
+    target_compile_definitions(gaia_probe PRIVATE CY_NO_INTRIN_H)
+  endif()
 endif()
 target_link_libraries(gaia_probe PRIVATE Eigen3::Eigen TBB::tbb embree OpenMP::OpenMP_CXX ${CMAKE_DL_LIBS})
