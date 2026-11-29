@@ -26,12 +26,12 @@ if args.solver_order:
         'targetMeshVerticesScene': 'p.contactVertexSideMeshId,p.contactVertexId,p.contactFaceSideMeshId,p.contactFaceId,int(p.primitiveType),p.primitiveId,int(p.closestPtType)',
         'targetMeshEdgesScene': 'p.contactMeshId1,p.contactEdgeId1,p.contactMeshId2,p.contactEdgeId2',
     }
-    s = '#include <algorithm>\u005cn#include <tuple>\u005cn' + s
+    s = '#include <algorithm>\n#include <tuple>\n' + s
     for name, key in keys.items():
         call = f'rtcPointQuery({name}, &query, &context, nullptr, (void*)pResult);'
         assert s.count(call) == 1
-        sort = ('\u005cn\u005ctauto key = [](const auto& p){return std::make_tuple(' + key +
-                ');};\u005cn\u005ctstd::sort(pResult->contactPts.begin(), pResult->contactPts.end(),'
+        sort = ('\n\tauto key = [](const auto& p){return std::make_tuple(' + key +
+                ');};\n\tstd::sort(pResult->contactPts.begin(), pResult->contactPts.end(),'
                 '[&](const auto& a,const auto& b){return key(a)<key(b);});')
         s = s.replace(call, call + sort)
 shutil.copy2(here/'gaia_bridge.hpp',p.parent/'kyoto_gaia_bridge.hpp')
