@@ -68,6 +68,9 @@ int main(int argc,char** argv){
         scaling<<"frame,measurement,workers,repetition,baseline_ms,snapshot_ms,publication_ms\\n";
         std::vector<GAIA::TVerticesMat> original;for(auto& m:meshes)original.emplace_back(m->positions());
         for(int f=0;f<8;++f){for(size_t m=0;m<meshes.size();++m){meshes[m]->positions()=original[m];for(int i=0;i<meshes[m]->numVertices();++i)meshes[m]->vertex(i)(2)+=.005f*f*std::sin(float(i+m));meshes[m]->updated=true;}d.updateBVH();
+            bool stale_rejected=false;
+            try{kyoto_gaia::begin_snapshot(d);}catch(const std::runtime_error&){stale_rejected=true;}
+            if(!stale_rejected)throw std::runtime_error("stale snapshot accepted after geometry update");
             std::ostringstream a,b,aa;a<<std::setprecision(17);b<<std::setprecision(17);aa<<std::setprecision(17);
             d.resetFaceContactInfo();auto t=Clock::now();query_all(d,nullptr);auto t1=Clock::now();
             d.resetFaceContactInfo();kyoto_gaia::capture();auto t2=Clock::now();query_all(d,nullptr);kyoto_gaia::prepare(d,sel);d.resetFaceContactInfo();query_all(d,nullptr);kyoto_gaia::finish();auto t3=Clock::now();
@@ -77,7 +80,11 @@ int main(int argc,char** argv){
             // Timings include thread creation and canonical detector order, but not
             // BVH updates, snapshot publication, capture or candidate selection.
             auto p0=Clock::now();kyoto_gaia::begin_snapshot(d);auto p1=Clock::now();
+            bool update_rejected=false;
+            try{d.updateBVH();}catch(const std::runtime_error&){update_rejected=true;}
             kyoto_gaia::end_snapshot();
+            if(!update_rejected)throw std::runtime_error("geometry update accepted during replay");
+            std::cout<<"frame "<<f<<" geometry epoch guards passed"<<std::endl;
             scaling<<f<<",publish_only,0,0,,,"<<std::chrono::duration<double,std::milli>(p1-p0).count()<<std::endl;
             for(int workers:{1,2,4,8}){
                 std::ostringstream baseline_parallel,replay_parallel;
