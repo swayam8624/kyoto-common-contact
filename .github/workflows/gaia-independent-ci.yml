@@ -221,6 +221,7 @@ jobs:
         run: |
           set -euo pipefail
           git -C gaia-upstream restore Simulator/Modules/CollisionDetector/ClothContactDetector.cpp Simulator/Modules/VBDCloth/VBDClothPhysics.cpp
+          python3 research/gaia-ci/port_vbd.py gaia-upstream
           python3 research/gaia-ci/prepare_gaia.py gaia-upstream --vbd-hook
           git -C gaia-upstream diff -- Simulator/Modules/VBDCloth/VBDClothPhysics.cpp > receipts/vbd-hook.patch
           cmake -S research/gaia-ci -B gaia-vbd -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DGAIA_SOURCE="$PWD/gaia-upstream" -DKYOTO_COMPARE=ON -DKYOTO_VBD_COMPILE=ON 2>&1 | tee receipts/vbd-configure.log
