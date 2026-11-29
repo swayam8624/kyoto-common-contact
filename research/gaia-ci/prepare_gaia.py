@@ -6,6 +6,7 @@ parser=argparse.ArgumentParser()
 parser.add_argument('root')
 parser.add_argument('--canonical-probe', action='store_true')
 parser.add_argument('--solver-order', action='store_true', help='Sort actual FV/EE detector results, not just probe output')
+parser.add_argument('--snapshot-probe', action='store_true')
 args=parser.parse_args()
 root=pathlib.Path(args.root).resolve(); here=pathlib.Path(__file__).resolve().parent
 pin='c229692045465a76233f9fba9197fb22bbfb3694'
@@ -34,6 +35,10 @@ if args.solver_order:
                 ');};\n\tstd::sort(pResult->contactPts.begin(), pResult->contactPts.end(),'
                 '[&](const auto& a,const auto& b){return key(a)<key(b);});')
         s = s.replace(call, call + sort)
-shutil.copy2(here/'gaia_bridge.hpp',p.parent/'kyoto_gaia_bridge.hpp')
-p.write_text(s+'\n'+(here/('gaia_probe_canonical.inc' if args.canonical_probe else 'gaia_probe.inc')).read_text())
+bridge = 'gaia_bridge_snapshot.hpp' if args.snapshot_probe else 'gaia_bridge.hpp'
+probe = 'gaia_probe_snapshot.inc' if args.snapshot_probe else ('gaia_probe_canonical.inc' if args.canonical_probe else 'gaia_probe.inc')
+shutil.copy2(here/bridge,p.parent/'kyoto_gaia_bridge.hpp')
+if args.snapshot_probe:
+    shutil.copy2(here/'replay_snapshot.hpp',p.parent/'replay_snapshot.hpp')
+p.write_text(s+'\n'+(here/probe).read_text())
 print('Patched only original detector translation unit; all original callbacks retained.')
