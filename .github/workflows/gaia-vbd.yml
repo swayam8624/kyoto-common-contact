@@ -1,0 +1,59 @@
+name: Gaia VBD standalone integration gate
+on:
+  pull_request:
+    paths:
+      - 'research/gaia-ci/port_vbd.py'
+      - 'research/gaia-ci/prepare_gaia.py'
+      - 'research/gaia-ci/gaia_bridge_snapshot.hpp'
+      - 'research/gaia-ci/CMakeLists.txt'
+      - 'research/gaia-ci/vbd_*'
+      - '.github/workflows/gaia-vbd.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gaia-vbd-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  vbd:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned-platform dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libeigen3-dev libtbb-dev libembree-dev libomp-dev libboost-dev clang ninja-build
+      - name: Clone pinned upstream source
+        run: |
+          git init gaia-upstream
+          git -C gaia-upstream remote add origin https://github.com/AnkaChan/Gaia.git
+          git -C gaia-upstream fetch --depth 1 origin c229692045465a76233f9fba9197fb22bbfb3694
+          git -C gaia-upstream checkout --detach FETCH_HEAD
+          git -C gaia-upstream submodule update --init Simulator/3rdParty/CuMatrix Simulator/3rdParty/MeshFrame2
+          test "$(git -C gaia-upstream/Simulator/3rdParty/CuMatrix rev-parse HEAD)" = bb2aaefcceee8cf294c8b98648733caa9fb6b22f
+          test "$(git -C gaia-upstream/Simulator/3rdParty/MeshFrame2 rev-parse HEAD)" = 6e4bad91f616bb9709d661c16abc01cc792e75c9
+          mkdir -p receipts
+          git -C gaia-upstream ls-files > receipts/upstream-files.txt
+          git -C gaia-upstream submodule status > receipts/submodules.txt
+      - name: Apply scoped CPU and VBD patches
+        run: |
+          set -euo pipefail
+          python3 research/gaia-ci/port_cpu.py gaia-upstream
+          python3 research/gaia-ci/port_vbd.py gaia-upstream
+          python3 research/gaia-ci/prepare_gaia.py gaia-upstream --vbd-hook
+          git -C gaia-upstream diff > receipts/upstream.patch
+          git -C gaia-upstream/Simulator/3rdParty/MeshFrame2 diff > receipts/meshframe.patch
+          git -C gaia-upstream/Simulator/3rdParty/CuMatrix diff > receipts/cumatrix.patch
+      - name: Compile actual VBD and detector units
+        run: |
+          set -euo pipefail
+          cmake -S research/gaia-ci -B gaia-vbd -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DGAIA_SOURCE="$PWD/gaia-upstream" -DKYOTO_COMPARE=ON -DKYOTO_VBD_COMPILE=ON 2>&1 | tee receipts/configure.log
+          cmake --build gaia-vbd --parallel 2 -- -k 0 2>&1 | tee receipts/build.log
+          find gaia-vbd -name VBDClothPhysics.cpp.o -exec nm -C {} \\; > receipts/vbd-symbols.txt
+          grep -F "kyoto_gaia::begin_solver_ee" receipts/vbd-symbols.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gaia-vbd-port-receipts
+          path: receipts/
