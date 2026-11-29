@@ -120,6 +120,29 @@ jobs:
             done
           done
           exit "$failed"
+      - name: Restore original translation unit and enable canonical diagnostic
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C gaia-upstream restore Simulator/Modules/CollisionDetector/ClothContactDetector.cpp
+          python3 research/gaia-ci/prepare_gaia.py gaia-upstream --canonical-probe
+          cmake --build gaia-compare --parallel 2 2>&1 | tee receipts/canonical-build.log
+      - name: Canonical contact parity and baseline repeatability
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          export KYOTO_SELECTOR_LIBRARY="$PWD/gaia-compare/libkyoto_selector.so"
+          export KYOTO_CANONICAL_ORDER=1
+          mkdir -p receipts/canonical
+          failed=0
+          for n in 4 8 12; do
+            for sim in 1 2; do
+              gaia-compare/gaia_probe "fixtures/grid${n}_0.obj" "fixtures/grid${n}_1.obj" "$sim" "receipts/canonical/grid${n}_sim${sim}" 2>&1 | tee "receipts/canonical/grid${n}_sim${sim}.log" || failed=1
+            done
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
