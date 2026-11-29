@@ -157,6 +157,28 @@ jobs:
         run: |
           set -euo pipefail
           python3 research/gaia-ci/audit_receipts.py receipts/canonical --prefix grid --canonical | tee receipts/canonical-audit.json
+      - name: Build actual detector boundary ordering
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C gaia-upstream restore Simulator/Modules/CollisionDetector/ClothContactDetector.cpp
+          python3 research/gaia-ci/prepare_gaia.py gaia-upstream --canonical-probe --solver-order
+          cmake --build gaia-compare --parallel 2 2>&1 | tee receipts/boundary-build.log
+      - name: Verify boundary ordering without probe sorting
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset KYOTO_CANONICAL_ORDER
+          export KYOTO_SELECTOR_LIBRARY="$PWD/gaia-compare/libkyoto_selector.so"
+          mkdir -p receipts/boundary
+          for n in 4 8 12; do
+            for sim in 1 2; do
+              gaia-compare/gaia_probe "fixtures/grid${n}_0.obj" "fixtures/grid${n}_1.obj" "$sim" "receipts/boundary/grid${n}_sim${sim}" 2>&1 | tee "receipts/boundary/grid${n}_sim${sim}.log"
+            done
+          done
+          python3 research/gaia-ci/audit_receipts.py receipts/boundary --prefix grid --canonical | tee receipts/boundary-audit.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
