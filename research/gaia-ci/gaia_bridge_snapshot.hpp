@@ -44,7 +44,13 @@ static int phase=0; // 0 original, 1 capture requests, 2 replay original callbac
 static std::array<std::vector<Request>,3> requests;
 static std::array<std::vector<std::vector<Id>>,3> candidates;
 static std::array<size_t,3> cursor{};
-static void capture(){for(auto& r:requests)r.clear();cursor.fill(0);phase=1;}
+static GAIA::ClothContactDetector* prepared_detector=nullptr;
+static std::uint64_t geometry_epoch=0, prepared_epoch=0;
+static void geometry_will_update(GAIA::ClothContactDetector&){
+    if(phase!=0)throw std::runtime_error("geometry update during active candidate phase");
+    ++geometry_epoch;prepared_detector=nullptr;
+}
+static void capture(){prepared_detector=nullptr;for(auto& r:requests)r.clear();cursor.fill(0);phase=1;}
 static void prepare(GAIA::ClothContactDetector& detector,Selector& selector){
     if(phase!=1)throw std::runtime_error("invalid capture phase");
     for(int kind=0;kind<3;++kind){std::vector<Box> a,b;std::vector<Id> ids;
@@ -56,7 +62,7 @@ static void prepare(GAIA::ClothContactDetector& detector,Selector& selector){
                 Box x{};for(int k=0;k<3;++k){x[k]=x[k+3]=double(m.vertex(v[0])(k));for(int j=1;j<nv;++j){double z=m.vertex(v[j])(k);x[k]=std::min(x[k],z);x[k+3]=std::max(x[k+3],z);}}
                 b.push_back(x);ids.emplace_back(mi,unsigned(i));}}
         candidates[kind]=selector.query(kind,a,b,ids);
-    }cursor.fill(0);phase=2;
+    }prepared_detector=&detector;prepared_epoch=geometry_epoch;cursor.fill(0);phase=2;
 }
 static void finish(){if(phase!=2)throw std::runtime_error("invalid replay phase");for(int k=0;k<3;++k)if(cursor[k]!=requests[k].size())throw std::runtime_error("incomplete replay");phase=0;}
 // Experimental scope: exactly one detector, unchanged geometry, joined readers.
@@ -65,6 +71,7 @@ static std::shared_ptr<const kyoto_gaia_replay::Snapshot> active_snapshot;
 static GAIA::ClothContactDetector* active_detector=nullptr;
 static void begin_snapshot(GAIA::ClothContactDetector& d){
     if(phase!=0 || active_snapshot)throw std::runtime_error("invalid snapshot start");
+    if(prepared_detector!=&d || prepared_epoch!=geometry_epoch)throw std::runtime_error("stale or absent prepared candidates");
     std::vector<std::pair<kyoto_gaia_replay::Key,kyoto_gaia_replay::Candidates>> entries;
     for(int k=0;k<3;++k)for(size_t i=0;i<requests[k].size();++i){
         auto& r=requests[k][i];entries.push_back({{k,r.mesh,r.id,r.bounds},candidates[k][i]});
