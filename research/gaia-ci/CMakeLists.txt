@@ -10,12 +10,21 @@ set(M "${GAIA_SOURCE}/Simulator/Modules")
 set(D "${GAIA_SOURCE}/Simulator/3rdParty")
 find_package(MeshFrame2 CONFIG REQUIRED PATHS "${D}/MeshFrame2/MeshFrame/cmake" NO_DEFAULT_PATH)
 option(KYOTO_COMPARE "Build the strict callback comparison" OFF)
+option(KYOTO_VBD_COMPILE "Compile the actual upstream VBD and detector translation units (no executable)" OFF)
 set(PROBE_MAIN baseline.cpp)
 if(KYOTO_COMPARE)
   set(PROBE_MAIN)
   add_library(kyoto_selector SHARED frozen/selector.cpp)
   set_target_properties(kyoto_selector PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 endif()
+if(KYOTO_VBD_COMPILE)
+  if(NOT KYOTO_COMPARE)
+    message(FATAL_ERROR "VBD compile gate requires KYOTO_COMPARE")
+  endif()
+  add_library(gaia_probe OBJECT
+    "${M}/VBDCloth/VBDClothPhysics.cpp"
+    "${M}/CollisionDetector/ClothContactDetector.cpp")
+else()
 add_executable(gaia_probe
   ${PROBE_MAIN}
   "${M}/CollisionDetector/ClothContactDetector.cpp"
@@ -25,6 +34,7 @@ add_executable(gaia_probe
   "${M}/common/math/constants.cpp"
   "${M}/common/simd/sse.cpp"
   ${MESHFRAME_SOURCE_CPP_UTILITY})
+endif()
 target_include_directories(gaia_probe PRIVATE "${M}" "${D}/CuMatrix" ${MESHFRAME_INCLUDE_DIR})
 target_compile_definitions(gaia_probe PRIVATE GAIA_NO_GUI KYOTO_CUMATRIX_HOST_ONLY KYOTO_GAIA_CLOTH_ONLY)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
