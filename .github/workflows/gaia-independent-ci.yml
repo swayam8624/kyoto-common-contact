@@ -132,6 +132,7 @@ jobs:
           done
           exit "$failed"
       - name: Restore original translation unit and enable canonical diagnostic
+        id: canonical_build
         if: always()
         shell: bash
         run: |
@@ -140,7 +141,7 @@ jobs:
           python3 research/gaia-ci/prepare_gaia.py gaia-upstream --canonical-probe
           cmake --build gaia-compare --parallel 2 2>&1 | tee receipts/canonical-build.log
       - name: Canonical contact parity and baseline repeatability
-        if: always()
+        if: always() && steps.canonical_build.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -167,6 +168,7 @@ jobs:
           set -euo pipefail
           python3 research/gaia-ci/audit_receipts.py receipts/canonical --prefix grid --canonical | tee receipts/canonical-audit.json
       - name: Build actual detector boundary ordering
+        id: boundary_build
         if: always()
         shell: bash
         run: |
@@ -175,7 +177,7 @@ jobs:
           python3 research/gaia-ci/prepare_gaia.py gaia-upstream --canonical-probe --solver-order
           cmake --build gaia-compare --parallel 2 2>&1 | tee receipts/boundary-build.log
       - name: Verify boundary ordering without probe sorting
-        if: always()
+        if: always() && steps.boundary_build.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -189,6 +191,7 @@ jobs:
           done
           python3 research/gaia-ci/audit_receipts.py receipts/boundary --prefix grid --canonical | tee receipts/boundary-audit.json
       - name: Build immutable snapshot callback experiment
+        id: snapshot_build
         if: always()
         shell: bash
         run: |
@@ -196,8 +199,8 @@ jobs:
           git -C gaia-upstream restore Simulator/Modules/CollisionDetector/ClothContactDetector.cpp
           python3 research/gaia-ci/prepare_gaia.py gaia-upstream --snapshot-probe --solver-order
           cmake --build gaia-compare --parallel 2 2>&1 | tee receipts/snapshot-build.log
-      - name: Four-worker original EE callback replay
-        if: always()
+      - name: Matched 1 2 4 8 worker original EE callback replay
+        if: always() && steps.snapshot_build.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -211,6 +214,7 @@ jobs:
           done
           test "$(grep -h -c 'four-worker EE snapshot parity 1' receipts/concurrent/*.log | awk '{s+=$1} END {print s}')" = 48
           python3 research/gaia-ci/audit_receipts.py receipts/concurrent --prefix grid --canonical | tee receipts/concurrent-audit.json
+          python3 research/gaia-ci/audit_scaling.py receipts/concurrent | tee receipts/concurrent-scaling.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
