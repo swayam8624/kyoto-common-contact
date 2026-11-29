@@ -29,7 +29,7 @@ def parse(path):
         if int(header[-1]) != len(rows):
             raise ValueError(f"{path}: count mismatch {key}")
         for row in rows:
-            expected = ("L", *key[1:]) if key[0] == "F" else (("EE", *key[1:]) if key[1] == "2" else ("VF", *key[1:]))
+            expected = ("L", *key[1:]) if key[0] == "F" else (("EE", *key[2:]) if key[1] == "2" else ("VF", *key[1:]))
             if row[:len(expected)] != expected:
                 raise ValueError(f"{path}: misassociated payload {key}")
     return queries, faces
