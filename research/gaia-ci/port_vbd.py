@@ -53,4 +53,15 @@ modify(mf/"TetMesh/TMeshStatic.h",static_mesh_alias)
 modify(modules/"TetMesh/TetMeshFEM.h",tet)
 modify(modules/"VBDCloth/VBDBaseTriMesh.h",lambda s:replace_once(s,"void GAIA::VBDBaseTriMesh::clearGradient();","void clearGradient();"))
 modify(modules/"SolverUtils/NewtonAssembler.h",lambda s:replace_once(s,"for (Eigen::SparseMatrix<T>::InnerIterator it(mat, col);","for (typename Eigen::SparseMatrix<T>::InnerIterator it(mat, col);"))
+def headless_viewer(s):
+    s=replace_once(s,'throw std::exception("Trying to call uncompiled GUI components.");',
+                     'throw std::runtime_error("Trying to call uncompiled GUI components.");')
+    # The disabled GUI branch contains the same frameTick definition twice.
+    i=s.rfind("#else")
+    if i<0: raise ValueError("missing headless Viewer branch")
+    part=s[i:]
+    duplicate="void GAIA::Viewer::frameTick()\n{\n\tGUINoCompliationError();\n}\n"
+    if part.count(duplicate)!=2: raise ValueError("unexpected headless frameTick count")
+    return s[:i]+part.replace(duplicate,"",1)
+modify(modules/"Viewer/Viewer.cpp",headless_viewer)
 print("Applied VBD-specific declaration/template portability fixes.")
