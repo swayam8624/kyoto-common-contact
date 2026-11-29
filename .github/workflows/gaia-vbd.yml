@@ -17,20 +17,20 @@ concurrency:
 jobs:
   vbd:
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned-platform dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libeigen3-dev libtbb-dev libembree-dev libomp-dev libboost-dev clang ninja-build
+          sudo apt-get install -y libeigen3-dev libtbb-dev libembree-dev libomp-dev libboost-dev zlib1g-dev clang ninja-build
       - name: Clone pinned upstream source
         run: |
           git init gaia-upstream
           git -C gaia-upstream remote add origin https://github.com/AnkaChan/Gaia.git
           git -C gaia-upstream fetch --depth 1 origin c229692045465a76233f9fba9197fb22bbfb3694
           git -C gaia-upstream checkout --detach FETCH_HEAD
-          git -C gaia-upstream submodule update --init Simulator/3rdParty/CuMatrix Simulator/3rdParty/MeshFrame2
+          git -C gaia-upstream submodule update --init Simulator/3rdParty/CuMatrix Simulator/3rdParty/MeshFrame2 Simulator/3rdParty/cmake-git-version-tracking
           test "$(git -C gaia-upstream/Simulator/3rdParty/CuMatrix rev-parse HEAD)" = bb2aaefcceee8cf294c8b98648733caa9fb6b22f
           test "$(git -C gaia-upstream/Simulator/3rdParty/MeshFrame2 rev-parse HEAD)" = 6e4bad91f616bb9709d661c16abc01cc792e75c9
           mkdir -p receipts
@@ -52,6 +52,34 @@ jobs:
           cmake --build gaia-vbd --parallel 2 -- -k 0 2>&1 | tee receipts/build.log
           find gaia-vbd -name VBDClothPhysics.cpp.o -exec nm -C {} \\; > receipts/vbd-symbols.txt
           grep -F "kyoto_gaia::begin_solver_ee" receipts/vbd-symbols.txt
+      - name: Link actual upstream headless VBD executable
+        run: |
+          set -euo pipefail
+          cmake -S research/gaia-ci -B gaia-vbd-link -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DGAIA_SOURCE="$PWD/gaia-upstream" -DKYOTO_COMPARE=ON -DKYOTO_VBD_COMPILE=ON -DKYOTO_VBD_LINK=ON 2>&1 | tee receipts/link-configure.log
+          cp gaia-vbd-link/vbd-source-manifest.txt receipts/
+          cmake --build gaia-vbd-link --parallel 2 -- -k 0 2>&1 | tee receipts/link-build.log
+          test -x gaia-vbd-link/gaia_probe
+      - name: Execute original VBD and Kyoto trajectories
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset KYOTO_CANONICAL_ORDER KYOTO_VBD_EE_SNAPSHOT
+          export KYOTO_SELECTOR_LIBRARY="$PWD/gaia-vbd-link/libkyoto_selector.so"
+          python3 research/gaia-ci/fixtures.py fixtures
+          python3 research/gaia-ci/vbd_fixtures.py gaia-upstream fixtures vbd-fixtures
+          cp -a vbd-fixtures receipts/
+          mkdir -p receipts/trajectories
+          for grid in grid4 grid8; do
+            for workers in 1 4; do
+              out="receipts/trajectories/$grid-w$workers"
+              mkdir "$out"
+              for arm in baseline repeat replacement; do
+                if [ "$arm" = replacement ]; then export KYOTO_VBD_EE_SNAPSHOT=1; else unset KYOTO_VBD_EE_SNAPSHOT; fi
+                timeout 180s gaia-vbd-link/gaia_probe "vbd-fixtures/$grid/Models.json" "vbd-fixtures/$grid/Parameters.json" "$out/$arm" 10 "$workers" 2>&1 | tee "$out/$arm.log"
+              done
+              python3 research/gaia-ci/audit_vbd_trajectory.py "$out/baseline" "$out/repeat" "$out/replacement" --frames 10 --logs "$out/baseline.log" "$out/repeat.log" "$out/replacement.log" | tee "$out/audit.json"
+            done
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
