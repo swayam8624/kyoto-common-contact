@@ -21,8 +21,8 @@ def replace_once(s, a, b):
     return s.replace(a,b,1)
 
 def mesh_scalar(s):
-    s=replace_once(s,"template <typename DType, typename TVertexType, typename VertexType, typename HalfEdgeType, typename TEdgeType, typename EdgeType, typename HalfFaceType, typename FaceType, typename TetType>",
-                     "template <typename ScalarType, typename TVertexType, typename VertexType, typename HalfEdgeType, typename TEdgeType, typename EdgeType, typename HalfFaceType, typename FaceType, typename TetType>")
+    s=replace_once(s,"template <typename DType, typename TVertexType, typename VertexType, typename HalfEdgeType, typename TEdgeType, typename EdgeType, typename HalfFaceType, typename FaceType, typename TetType>\n\t\tclass CTMeshBase",
+                     "template <typename ScalarType, typename TVertexType, typename VertexType, typename HalfEdgeType, typename TEdgeType, typename EdgeType, typename HalfFaceType, typename FaceType, typename TetType>\n\t\tclass CTMeshBase")
     s,n=re.subn(r"typedef DType\s+DType;", "typedef ScalarType DType;",s)
     if n!=1: raise ValueError("unexpected scalar typedef count")
     return s
