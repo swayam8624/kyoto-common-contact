@@ -43,6 +43,13 @@ def tet(s):
     return s
 
 modify(mf/"TetMesh/basetmesh.h",mesh_scalar)
+def static_mesh_alias(s):
+    old="CTMeshStatic<DType, TVType, VType, HEType, TEType, EType, HFType, FType, TType>"
+    new="CTMeshStatic<DType, TVertexType, VertexType, HalfEdgeType, TEdgeType, EdgeType, HalfFaceType, FaceType, TetType>"
+    if s.count(old)!=2: raise ValueError("unexpected CTMeshStatic alias count")
+    return s.replace(old,new)
+modify(mf/"TetMesh/TMeshStatic.h",static_mesh_alias)
+
 modify(modules/"TetMesh/TetMeshFEM.h",tet)
 modify(modules/"VBDCloth/VBDBaseTriMesh.h",lambda s:replace_once(s,"void GAIA::VBDBaseTriMesh::clearGradient();","void clearGradient();"))
 modify(modules/"SolverUtils/NewtonAssembler.h",lambda s:replace_once(s,"for (Eigen::SparseMatrix<T>::InnerIterator it(mat, col);","for (typename Eigen::SparseMatrix<T>::InnerIterator it(mat, col);"))
