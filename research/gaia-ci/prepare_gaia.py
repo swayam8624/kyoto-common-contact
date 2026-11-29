@@ -35,6 +35,10 @@ if args.solver_order:
                 ');};\n\tstd::sort(pResult->contactPts.begin(), pResult->contactPts.end(),'
                 '[&](const auto& a,const auto& b){return key(a)<key(b);});')
         s = s.replace(call, call + sort)
+if args.snapshot_probe:
+    update_anchor = 'void GAIA::ClothContactDetector::updateBVH(RTCBuildQuality sceneQuality)\n{'
+    assert s.count(update_anchor) == 1
+    s = s.replace(update_anchor, update_anchor + '\n\tkyoto_gaia::geometry_will_update(*this);')
 bridge = 'gaia_bridge_snapshot.hpp' if args.snapshot_probe else 'gaia_bridge.hpp'
 probe = 'gaia_probe_snapshot.inc' if args.snapshot_probe else ('gaia_probe_canonical.inc' if args.canonical_probe else 'gaia_probe.inc')
 shutil.copy2(here/bridge,p.parent/'kyoto_gaia_bridge.hpp')
