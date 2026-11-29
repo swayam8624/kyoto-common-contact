@@ -143,6 +143,18 @@ jobs:
             done
           done
           exit "$failed"
+      - name: Independently audit raw contact receipts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 research/gaia-ci/audit_receipts.py receipts | tee receipts/raw-audit.json
+      - name: Independently audit canonical contact receipts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 research/gaia-ci/audit_receipts.py receipts/canonical --prefix grid --canonical | tee receipts/canonical-audit.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
