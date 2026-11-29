@@ -5,6 +5,7 @@ import argparse
 parser=argparse.ArgumentParser()
 parser.add_argument('root')
 parser.add_argument('--canonical-probe', action='store_true')
+parser.add_argument('--solver-order', action='store_true', help='Sort actual FV/EE detector results, not just probe output')
 args=parser.parse_args()
 root=pathlib.Path(args.root).resolve(); here=pathlib.Path(__file__).resolve().parent
 pin='c229692045465a76233f9fba9197fb22bbfb3694'
@@ -19,6 +20,20 @@ for kind,name in enumerate(('targetMeshFacesScene','targetMeshVerticesScene','ta
     call=f'rtcPointQuery({name}, &query, &context, nullptr, (void*)pResult);'
     assert s.count(call)==1,(name,s.count(call))
     s=s.replace(call,f'if (!kyoto_gaia::dispatch({kind}, this, query, context, pResult))\n\t\t{call}')
+if args.solver_order:
+    # Keep VF arrays intact: face contact links index their original order.
+    keys = {
+        'targetMeshVerticesScene': 'p.contactVertexSideMeshId,p.contactVertexId,p.contactFaceSideMeshId,p.contactFaceId,int(p.primitiveType),p.primitiveId,int(p.closestPtType)',
+        'targetMeshEdgesScene': 'p.contactMeshId1,p.contactEdgeId1,p.contactMeshId2,p.contactEdgeId2',
+    }
+    s = '#include <algorithm>\u005cn#include <tuple>\u005cn' + s
+    for name, key in keys.items():
+        call = f'rtcPointQuery({name}, &query, &context, nullptr, (void*)pResult);'
+        assert s.count(call) == 1
+        sort = ('\u005cn\u005ctauto key = [](const auto& p){return std::make_tuple(' + key +
+                ');};\u005cn\u005ctstd::sort(pResult->contactPts.begin(), pResult->contactPts.end(),'
+                '[&](const auto& a,const auto& b){return key(a)<key(b);});')
+        s = s.replace(call, call + sort)
 shutil.copy2(here/'gaia_bridge.hpp',p.parent/'kyoto_gaia_bridge.hpp')
 p.write_text(s+'\n'+(here/('gaia_probe_canonical.inc' if args.canonical_probe else 'gaia_probe.inc')).read_text())
 print('Patched only original detector translation unit; all original callbacks retained.')
