@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Patch only the pinned Gaia detector, in a disposable checkout."""
 import hashlib,pathlib,subprocess,sys,shutil
-root=pathlib.Path(sys.argv[1]).resolve(); here=pathlib.Path(__file__).resolve().parent
+import argparse
+parser=argparse.ArgumentParser()
+parser.add_argument('root')
+parser.add_argument('--canonical-probe', action='store_true')
+args=parser.parse_args()
+root=pathlib.Path(args.root).resolve(); here=pathlib.Path(__file__).resolve().parent
 pin='c229692045465a76233f9fba9197fb22bbfb3694'
 assert subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()==pin
 p=root/'Simulator/Modules/CollisionDetector/ClothContactDetector.cpp'
@@ -15,5 +20,5 @@ for kind,name in enumerate(('targetMeshFacesScene','targetMeshVerticesScene','ta
     assert s.count(call)==1,(name,s.count(call))
     s=s.replace(call,f'if (!kyoto_gaia::dispatch({kind}, this, query, context, pResult))\n\t\t{call}')
 shutil.copy2(here/'gaia_bridge.hpp',p.parent/'kyoto_gaia_bridge.hpp')
-p.write_text(s+'\n'+(here/'gaia_probe.inc').read_text())
+p.write_text(s+'\n'+(here/('gaia_probe_canonical.inc' if args.canonical_probe else 'gaia_probe.inc')).read_text())
 print('Patched only original detector translation unit; all original callbacks retained.')
