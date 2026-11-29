@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Test independent receipt verifier before native build
+        run: python3 -m unittest discover -s research/gaia-ci -p 'test_audit_receipts.py' -v
       - name: Install native dependencies
         run: |
           sudo apt-get update
