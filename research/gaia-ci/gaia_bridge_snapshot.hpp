@@ -3,6 +3,8 @@
 // This diagnostic adapter batches the original RTCPointQuery arguments. It never
 // replaces the closest-feature tests, topology filters, or contact callbacks.
 #include <dlfcn.h>
+#include <atomic>
+#include <iostream>
 #include "replay_snapshot.hpp"
 #include <algorithm>
 #include <array>
@@ -86,6 +88,9 @@ static void end_snapshot(){
     phase=0;active_detector=nullptr;active_snapshot.reset();replay_store.invalidate();
 }
 // External entry points used only at the joined, fixed-geometry VBD batch.
+static bool solver_batch=false;
+static std::size_t solver_expected=0;
+static std::atomic<std::size_t> solver_seen{0}, solver_candidates{0}, solver_contacts{0};
 void begin_solver_ee(GAIA::ClothContactDetector& d, std::size_t simulated_meshes){
     if(phase!=0 || simulated_meshes!=std::size_t(d.numSimMeshes))throw std::runtime_error("invalid solver EE batch");
     static Selector selector;
@@ -99,9 +104,25 @@ void begin_solver_ee(GAIA::ClothContactDetector& d, std::size_t simulated_meshes
         // Capture and selection have no callbacks to replay until workers begin.
         phase=0;
         begin_snapshot(d);
+        solver_expected=requests[2].size();
+        solver_seen.store(0,std::memory_order_relaxed);
+        solver_candidates.store(0,std::memory_order_relaxed);
+        solver_contacts.store(0,std::memory_order_relaxed);
+        solver_batch=true;
     }catch(...){phase=0;prepared_detector=nullptr;throw;}
 }
-void end_solver_ee(){end_snapshot();}
+void abort_solver_ee() noexcept {
+    solver_batch=false;
+    if(phase==3)end_snapshot();
+}
+void end_solver_ee(){
+    const auto seen=solver_seen.load(std::memory_order_relaxed);
+    const auto count=solver_candidates.load(std::memory_order_relaxed);
+    const auto contacts=solver_contacts.load(std::memory_order_relaxed);
+    abort_solver_ee();
+    if(!solver_expected || seen!=solver_expected)throw std::runtime_error("incomplete solver EE snapshot batch");
+    std::cout<<"KYOTO_VBD_EE_BATCH "<<seen<<' '<<count<<' '<<contacts<<std::endl;
+}
 template<class Result>static bool dispatch(int kind,GAIA::ClothContactDetector* d,RTCPointQuery& query,RTCPointQueryContext& context,Result* result){
     if(!phase)return false;auto box=query_box(query);
     if(phase==1){requests[kind].push_back({int(result->queryMeshId),int(result->queryPrimitiveId),box});return true;}
@@ -123,6 +144,11 @@ template<class Result>static bool dispatch(int kind,GAIA::ClothContactDetector* 
         else if(kind==1)changed=triMeshFVRadiusQueryWithTopologyFilteringFunc(&args);
         else changed=mesh->sewingVertices.empty()?triMeshEdgeContactQueryFunc(&args):triMeshEdgeContactQueryFuncWithSewing(&args);
         if(changed||query_box(query)!=box)throw std::runtime_error("unsupported shrinking radius");}
+    if(solver_batch && kind==2 && phase==3){
+        solver_seen.fetch_add(1,std::memory_order_relaxed);
+        solver_candidates.fetch_add(selected->size(),std::memory_order_relaxed);
+        solver_contacts.fetch_add(result->contactPts.size(),std::memory_order_relaxed);
+    }
     return true;
 }
 }
