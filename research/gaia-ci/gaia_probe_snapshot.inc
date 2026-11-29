@@ -65,7 +65,7 @@ int main(int argc,char** argv){
         GAIA::ClothContactDetector d(p);d.initialize(meshes,std::stoi(argv[3]));kyoto_gaia::Selector sel;
         std::string prefix=argv[4];std::ofstream timing(prefix+".csv");timing<<"frame,baseline_query_ms,kyoto_capture_batch_replay_ms,strict_equal\n";bool all=true;
         std::ofstream scaling(prefix+"_scaling.csv");
-        scaling<<"frame,measurement,workers,repetition,baseline_ms,snapshot_ms,publication_ms\\n";
+        scaling<<"frame,measurement,workers,repetition,baseline_ms,snapshot_ms,publication_ms\n";
         std::vector<GAIA::TVerticesMat> original;for(auto& m:meshes)original.emplace_back(m->positions());
         for(int f=0;f<8;++f){for(size_t m=0;m<meshes.size();++m){meshes[m]->positions()=original[m];for(int i=0;i<meshes[m]->numVertices();++i)meshes[m]->vertex(i)(2)+=.005f*f*std::sin(float(i+m));meshes[m]->updated=true;}d.updateBVH();
             bool stale_rejected=false;
