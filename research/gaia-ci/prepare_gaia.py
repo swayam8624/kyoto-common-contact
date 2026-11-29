@@ -7,7 +7,11 @@ parser.add_argument('root')
 parser.add_argument('--canonical-probe', action='store_true')
 parser.add_argument('--solver-order', action='store_true', help='Sort actual FV/EE detector results, not just probe output')
 parser.add_argument('--snapshot-probe', action='store_true')
+parser.add_argument('--vbd-hook', action='store_true', help='Patch actual VBD EE batch; no diagnostic main')
 args=parser.parse_args()
+if args.vbd_hook:
+    args.snapshot_probe=True
+    args.solver_order=True
 root=pathlib.Path(args.root).resolve(); here=pathlib.Path(__file__).resolve().parent
 pin='c229692045465a76233f9fba9197fb22bbfb3694'
 assert subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()==pin
@@ -44,5 +48,37 @@ probe = 'gaia_probe_snapshot.inc' if args.snapshot_probe else ('gaia_probe_canon
 shutil.copy2(here/bridge,p.parent/'kyoto_gaia_bridge.hpp')
 if args.snapshot_probe:
     shutil.copy2(here/'replay_snapshot.hpp',p.parent/'replay_snapshot.hpp')
-p.write_text(s+'\n'+(here/probe).read_text())
+p.write_text(s if args.vbd_hook else s+'\n'+(here/probe).read_text())
+if args.vbd_hook:
+    v=root/'Simulator/Modules/VBDCloth/VBDClothPhysics.cpp'
+    src=v.read_text()
+    marker='void GAIA::VBDClothSimulationFramework::applyCollisionDetection()'
+    start=src.index(marker)
+    a=src.index('// only do ee collision detection if the mesh is simulated',start)
+    b=src.index('\n\tfor (size_t iMesh = 0; iMesh < baseTriMeshesForSimulation.size(); iMesh++)',a)
+    c=src.index('\n\tfor (size_t iMesh = 0; iMesh < baseTriMeshesForSimulation.size(); iMesh++)',b+1)
+    assert src[b:c].count('pClothContactDetector->contactQueryEE(')==1
+    src=src[:b]+'\n\t{\n\t\tkyoto_gaia::SolverEEScope kyotoScope(*pClothContactDetector, baseTriMeshesForSimulation.size());'+src[b:c]+'\n\t}'+src[c:]
+    declaration = """
+#include <cstdlib>
+namespace kyoto_gaia {
+void begin_solver_ee(GAIA::ClothContactDetector&, std::size_t);
+void end_solver_ee();
+struct SolverEEScope {
+    bool enabled;
+    SolverEEScope(GAIA::ClothContactDetector& d, std::size_t n)
+        : enabled(std::getenv("KYOTO_VBD_EE_SNAPSHOT") != nullptr) {
+        if(enabled) begin_solver_ee(d,n);
+    }
+    ~SolverEEScope(){if(enabled) end_solver_ee();}
+    SolverEEScope(const SolverEEScope&)=delete;
+    SolverEEScope& operator=(const SolverEEScope&)=delete;
+};
+}
+"""
+    anchor='using namespace GAIA;'
+    assert src.count(anchor)==1
+    src=src.replace(anchor,anchor+'\n'+declaration)
+    v.write_text(src)
+
 print('Patched only original detector translation unit; all original callbacks retained.')
