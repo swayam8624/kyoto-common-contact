@@ -54,7 +54,9 @@ jobs:
           set -euo pipefail
           cmake -S research/gaia-ci -B gaia-vbd -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DGAIA_SOURCE="$PWD/gaia-upstream" -DKYOTO_COMPARE=ON -DKYOTO_VBD_COMPILE=ON 2>&1 | tee receipts/configure.log
           cmake --build gaia-vbd --parallel 2 -- -k 0 2>&1 | tee receipts/build.log
-          find gaia-vbd -name VBDClothPhysics.cpp.o -exec nm -C {} \\; > receipts/vbd-symbols.txt
+          obj="$(find gaia-vbd -name VBDClothPhysics.cpp.o -print -quit)"
+          test -n "$obj"
+          nm -C "$obj" > receipts/vbd-symbols.txt
           grep -F "kyoto_gaia::begin_solver_ee" receipts/vbd-symbols.txt
       - name: Link actual upstream headless VBD executable
         run: |
