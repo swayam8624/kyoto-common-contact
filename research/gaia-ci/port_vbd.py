@@ -55,7 +55,9 @@ def static_dependent_base(s):
     names=("mVContainer","mTContainer","mVHFArrayHandle","mVTEArrayHandle",
            "m_maxVertexId","m_nVertices","m_nTets","m_nEdges","mEContainer",
            "mFContainer","createVertexWithIndex","createTetWithIndex",
-           "_construct_faces","_construct_edges","addVProp")
+           "_construct_faces","_construct_edges","addVProp",
+           "_construct_tet_orientation","_construct_tet","VertexEdge","FaceLeftHalfFace",
+           "FaceRightHalfFace","HalfEdgeEdge","HalfEdgeNext","removeVProp")
     return replace_once(s,anchor,declaration+"\n\t\t\t"+"\n\t\t\t".join("using Base::"+x+";" for x in names)+"\n\t\t\t"+anchor)
 modify(mf/"TetMesh/TMeshStatic.h",static_dependent_base)
 
@@ -68,6 +70,7 @@ def surface_dependent_base(s):
     if s.count(old)!=2: raise ValueError("unexpected surface halfedge casts")
     return s.replace(old,"(typename CTetMeshStatic::HEPtr)")
 modify(mf/"TetMesh/SurfaceMesh/SurfaceMeshStatic.h",surface_dependent_base)
+modify(mf/"TetMesh/VertexStatic.h",lambda s:replace_once(s,"mPVertPos->block<3, 1>(0, m_id)","mPVertPos->template block<3, 1>(0, m_id)"))
 
 
 modify(modules/"TetMesh/TetMeshFEM.h",tet)
