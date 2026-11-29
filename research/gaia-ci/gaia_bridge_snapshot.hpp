@@ -88,6 +88,22 @@ static void end_snapshot(){
     phase=0;active_detector=nullptr;active_snapshot.reset();replay_store.invalidate();
 }
 // External entry points used only at the joined, fixed-geometry VBD batch.
+// Dense EE query slots for a joined, fixed-geometry solver batch.
+static std::vector<std::size_t> solver_offsets;
+static void begin_indexed_ee(GAIA::ClothContactDetector& d) {
+    if(phase!=0 || prepared_detector!=&d || prepared_epoch!=geometry_epoch)
+        throw std::runtime_error("invalid indexed EE state");
+    solver_offsets.assign(std::size_t(d.numSimMeshes)+1,0);
+    for(int m=0;m<d.numSimMeshes;++m)
+        solver_offsets[m+1]=solver_offsets[m]+d.targetMeshes[m]->numEdges();
+    if(solver_offsets.back()!=requests[2].size() || candidates[2].size()!=requests[2].size())
+        throw std::runtime_error("indexed EE domain mismatch");
+    for(int m=0;m<d.numSimMeshes;++m)
+        for(std::size_t i=solver_offsets[m];i<solver_offsets[m+1];++i)
+            if(requests[2][i].mesh!=m || requests[2][i].id!=int(i-solver_offsets[m]))
+                throw std::runtime_error("indexed EE order mismatch");
+    active_detector=&d;phase=4;
+}
 static bool solver_batch=false;
 static std::size_t solver_expected=0;
 static std::atomic<std::size_t> solver_seen{0}, solver_candidates{0}, solver_contacts{0};
@@ -103,7 +119,8 @@ void begin_solver_ee(GAIA::ClothContactDetector& d, std::size_t simulated_meshes
         prepare(d,selector);
         // Capture and selection have no callbacks to replay until workers begin.
         phase=0;
-        begin_snapshot(d);
+        if(std::getenv("KYOTO_VBD_EE_INDEXED"))begin_indexed_ee(d);
+        else begin_snapshot(d);
         solver_expected=requests[2].size();
         solver_seen.store(0,std::memory_order_relaxed);
         solver_candidates.store(0,std::memory_order_relaxed);
@@ -114,6 +131,7 @@ void begin_solver_ee(GAIA::ClothContactDetector& d, std::size_t simulated_meshes
 void abort_solver_ee() noexcept {
     solver_batch=false;
     if(phase==3)end_snapshot();
+    else if(phase==4){phase=0;active_detector=nullptr;solver_offsets.clear();}
 }
 void end_solver_ee(){
     const auto seen=solver_seen.load(std::memory_order_relaxed);
@@ -127,7 +145,16 @@ template<class Result>static bool dispatch(int kind,GAIA::ClothContactDetector* 
     if(!phase)return false;auto box=query_box(query);
     if(phase==1){requests[kind].push_back({int(result->queryMeshId),int(result->queryPrimitiveId),box});return true;}
     const std::vector<Id>* selected=nullptr;
-    if(phase==3){
+    if(phase==4){
+        const int m=int(result->queryMeshId), e=int(result->queryPrimitiveId);
+        if(kind!=2 || d!=active_detector || m<0 || m>=d->numSimMeshes || e<0 ||
+           std::size_t(e)>=solver_offsets[m+1]-solver_offsets[m])
+            throw std::runtime_error("invalid indexed EE query");
+        const auto i=solver_offsets[m]+std::size_t(e);
+        const auto& r=requests[2][i];
+        if(r.mesh!=m || r.id!=e || r.bounds!=box)throw std::runtime_error("indexed EE query changed");
+        selected=&candidates[2][i];
+    }else if(phase==3){
         if(d!=active_detector || !active_snapshot)throw std::runtime_error("snapshot detector mismatch");
         selected=active_snapshot->find({kind,int(result->queryMeshId),int(result->queryPrimitiveId),box});
         if(!selected)throw std::runtime_error("snapshot query missing");
@@ -144,7 +171,7 @@ template<class Result>static bool dispatch(int kind,GAIA::ClothContactDetector* 
         else if(kind==1)changed=triMeshFVRadiusQueryWithTopologyFilteringFunc(&args);
         else changed=mesh->sewingVertices.empty()?triMeshEdgeContactQueryFunc(&args):triMeshEdgeContactQueryFuncWithSewing(&args);
         if(changed||query_box(query)!=box)throw std::runtime_error("unsupported shrinking radius");}
-    if(solver_batch && kind==2 && phase==3){
+    if(solver_batch && kind==2 && (phase==3 || phase==4)){
         solver_seen.fetch_add(1,std::memory_order_relaxed);
         solver_candidates.fetch_add(selected->size(),std::memory_order_relaxed);
         solver_contacts.fetch_add(result->contactPts.size(),std::memory_order_relaxed);
