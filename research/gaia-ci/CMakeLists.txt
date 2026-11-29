@@ -28,6 +28,8 @@ if(KYOTO_VBD_LINK)
     file(GLOB module_sources CONFIGURE_DEPENDS "${M}/${module}/*.cpp")
     list(APPEND VBD_SOURCES ${module_sources})
   endforeach()
+  # These are CUDA volumetric-only helpers, not used by the cloth CPU solver.
+  list(FILTER VBD_SOURCES EXCLUDE REGEX "/(GD_SolverUtilities|LineSearchUtilities|TetMeshFEMShared|TetMeshFEMGPU)\\.cpp$")
   list(SORT VBD_SOURCES)
   file(WRITE "${CMAKE_BINARY_DIR}/vbd-source-manifest.txt" "${VBD_SOURCES}\n")
   add_executable(gaia_probe vbd_run.cpp ${VBD_SOURCES}
