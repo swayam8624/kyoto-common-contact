@@ -49,6 +49,26 @@ def static_mesh_alias(s):
     if s.count(old)!=2: raise ValueError("unexpected CTMeshStatic alias count")
     return s.replace(old,new)
 modify(mf/"TetMesh/TMeshStatic.h",static_mesh_alias)
+def static_dependent_base(s):
+    anchor="typedef CTMeshStatic<DType, TVertexType, VertexType, HalfEdgeType, TEdgeType, EdgeType, HalfFaceType, FaceType, TetType>* Ptr;"
+    declaration="using Base = CTMeshBase<DType, TVertexType, VertexType, HalfEdgeType, TEdgeType, EdgeType, HalfFaceType, FaceType, TetType>;"
+    names=("mVContainer","mTContainer","mVHFArrayHandle","mVTEArrayHandle",
+           "m_maxVertexId","m_nVertices","m_nTets","m_nEdges","mEContainer",
+           "mFContainer","createVertexWithIndex","createTetWithIndex",
+           "_construct_faces","_construct_edges","addVProp")
+    return replace_once(s,anchor,declaration+"\n\t\t\t"+"\n\t\t\t".join("using Base::"+x+";" for x in names)+"\n\t\t\t"+anchor)
+modify(mf/"TetMesh/TMeshStatic.h",static_dependent_base)
+
+def surface_dependent_base(s):
+    anchor="template <typename CTetMeshStatic>\n\t\t\tvoid initialize"
+    declaration="using Base = TriMesh::CMeshBase<DType, VertexType, EdgeType, FaceType, HalfEdgeType>;"
+    names=("createVertexWithId","createFace","mVMap","mFIdMap","mEContainer","mVContainer","edgeHalfedge","vertexMostCcwInHalfEdge")
+    s=replace_once(s,anchor,declaration+"\n\t\t\t"+"\n\t\t\t".join("using Base::"+x+";" for x in names)+"\n\t\t\tusing FIdMapPair = typename Base::FIdMapPair;\n\t\t\t"+anchor)
+    old="(CTetMeshStatic::HEPtr)"
+    if s.count(old)!=2: raise ValueError("unexpected surface halfedge casts")
+    return s.replace(old,"(typename CTetMeshStatic::HEPtr)")
+modify(mf/"TetMesh/SurfaceMesh/SurfaceMeshStatic.h",surface_dependent_base)
+
 
 modify(modules/"TetMesh/TetMeshFEM.h",tet)
 modify(modules/"VBDCloth/VBDBaseTriMesh.h",lambda s:replace_once(s,"void GAIA::VBDBaseTriMesh::clearGradient();","void clearGradient();"))
