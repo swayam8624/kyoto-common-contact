@@ -54,6 +54,7 @@ static void capture(){prepared_detector=nullptr;for(auto& r:requests)r.clear();c
 static void prepare(GAIA::ClothContactDetector& detector,Selector& selector){
     if(phase!=1)throw std::runtime_error("invalid capture phase");
     for(int kind=0;kind<3;++kind){std::vector<Box> a,b;std::vector<Id> ids;
+        if(requests[kind].empty()){candidates[kind].clear();continue;}
         for(auto& q:requests[kind])a.push_back(q.bounds);
         for(unsigned mi=0;mi<detector.targetMeshes.size();++mi){auto& m=*detector.targetMeshes[mi];
             const int count=kind==0?m.numFaces():kind==1?m.numVertices():m.numEdges();
@@ -84,6 +85,23 @@ static void end_snapshot(){
     if(phase!=3)throw std::runtime_error("invalid snapshot end");
     phase=0;active_detector=nullptr;active_snapshot.reset();replay_store.invalidate();
 }
+// External entry points used only at the joined, fixed-geometry VBD batch.
+void begin_solver_ee(GAIA::ClothContactDetector& d, std::size_t simulated_meshes){
+    if(phase!=0 || simulated_meshes!=std::size_t(d.numSimMeshes))throw std::runtime_error("invalid solver EE batch");
+    static Selector selector;
+    try {
+        capture();
+        for(std::size_t m=0;m<simulated_meshes;++m)
+            for(int i=0;i<d.targetMeshes[m]->numEdges();++i){
+                GAIA::ClothEEContactQueryResult r;d.contactQueryEE(m,i,&r);
+            }
+        prepare(d,selector);
+        // Capture and selection have no callbacks to replay until workers begin.
+        phase=0;
+        begin_snapshot(d);
+    }catch(...){phase=0;prepared_detector=nullptr;throw;}
+}
+void end_solver_ee(){end_snapshot();}
 template<class Result>static bool dispatch(int kind,GAIA::ClothContactDetector* d,RTCPointQuery& query,RTCPointQueryContext& context,Result* result){
     if(!phase)return false;auto box=query_box(query);
     if(phase==1){requests[kind].push_back({int(result->queryMeshId),int(result->queryPrimitiveId),box});return true;}
