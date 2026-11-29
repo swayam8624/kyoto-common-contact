@@ -58,19 +58,21 @@ if args.vbd_hook:
     b=src.index('\n\tfor (size_t iMesh = 0; iMesh < baseTriMeshesForSimulation.size(); iMesh++)',a)
     c=src.index('\n\tfor (size_t iMesh = 0; iMesh < baseTriMeshesForSimulation.size(); iMesh++)',b+1)
     assert src[b:c].count('pClothContactDetector->contactQueryEE(')==1
-    src=src[:b]+'\n\t{\n\t\tkyoto_gaia::SolverEEScope kyotoScope(*pClothContactDetector, baseTriMeshesForSimulation.size());'+src[b:c]+'\n\t}'+src[c:]
+    src=src[:b]+'\n\t{\n\t\tkyoto_gaia::SolverEEScope kyotoScope(*pClothContactDetector, baseTriMeshesForSimulation.size());'+src[b:c]+'\n\t\tkyotoScope.finish();\n\t}'+src[c:]
     declaration = """
 #include <cstdlib>
 namespace kyoto_gaia {
 void begin_solver_ee(GAIA::ClothContactDetector&, std::size_t);
 void end_solver_ee();
+void abort_solver_ee() noexcept;
 struct SolverEEScope {
     bool enabled;
     SolverEEScope(GAIA::ClothContactDetector& d, std::size_t n)
         : enabled(std::getenv("KYOTO_VBD_EE_SNAPSHOT") != nullptr) {
         if(enabled) begin_solver_ee(d,n);
     }
-    ~SolverEEScope(){if(enabled) end_solver_ee();}
+    void finish(){if(enabled){enabled=false;end_solver_ee();}}
+    ~SolverEEScope(){if(enabled) abort_solver_ee();}
     SolverEEScope(const SolverEEScope&)=delete;
     SolverEEScope& operator=(const SolverEEScope&)=delete;
 };
