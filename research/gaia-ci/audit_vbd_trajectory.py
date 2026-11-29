@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 def load(root, frame):
@@ -46,6 +47,7 @@ def main():
     for name in ("baseline","repeat","replacement"):
         p.add_argument(name,type=Path)
     p.add_argument("--frames",type=int,required=True)
+    p.add_argument("--logs",type=Path,nargs=3,required=True,metavar=("BASELINE","REPEAT","REPLACEMENT"))
     args=p.parse_args()
     if args.frames<1:
         p.error("at least one simulated frame is required")
@@ -55,7 +57,24 @@ def main():
         found={x.name for x in (root/"RecoveryStates").glob("A*.json")}
         if found!=expected:
             raise ValueError(f"{root}: missing or extra recovery states")
-    rows=[]; all_equal=True
+    coverage=[]
+    for arm,log in enumerate(args.logs):
+        text=log.read_text()
+        completed=re.findall(r"^KYOTO_VBD_COMPLETE (\d+) (\d+) ([0-9.eE+-]+)$",text,re.M)
+        if len(completed)!=1 or int(completed[0][0])!=args.frames:
+            raise ValueError(f"{log}: missing/invalid solver completion marker")
+        timing=float(completed[0][2])
+        if not math.isfinite(timing) or timing<=0: raise ValueError(f"{log}: invalid elapsed time")
+        batches=[tuple(map(int,x)) for x in re.findall(r"^KYOTO_VBD_EE_BATCH (\d+) (\d+) (\d+)$",text,re.M)]
+        if arm<2 and batches: raise ValueError("baseline unexpectedly used replacement")
+        if arm==2 and (not batches or any(q<=0 or c<=0 for q,c,_ in batches) or sum(x[2] for x in batches)<=0):
+            raise ValueError("replacement missing nonzero actual contact coverage")
+        coverage.append({"workers":int(completed[0][1]),"elapsed_ms":timing,
+                         "batches":len(batches),"queries":sum(x[0] for x in batches),
+                         "candidates":sum(x[1] for x in batches),"contacts":sum(x[2] for x in batches)})
+    if len({x["workers"] for x in coverage})!=1:
+        raise ValueError("worker counts differ")
+    rows=[]; all_equal=True; initial=None; moved=False
     for f in range(args.frames+1):
         a,aa,b=(load(root,f) for root in roots)
         if a[0]!=aa[0] or a[0]!=b[0]:
@@ -64,11 +83,14 @@ def main():
         exact_aa=a==aa; exact_ab=a==b
         if f==0 and not(exact_aa and exact_ab):
             raise ValueError("different initial conditions")
+        if f==0: initial=a[1]
+        else: moved |= errors(initial,a[1])[0][0]>0
         all_equal &= exact_aa and exact_ab
         rows.append({"frame":f,"time":a[0],"aa_exact":exact_aa,"ab_exact":exact_ab,
                      "aa_position_max_rms":control[0],"aa_velocity_max_rms":control[1],
                      "ab_position_max_rms":test[0],"ab_velocity_max_rms":test[1]})
-    print(json.dumps({"scope":"recorded position/velocity text states; not independent penetration or force validation","strict_equal":all_equal,"frames":rows},indent=2,allow_nan=False))
+    if not moved: raise ValueError("baseline never moved")
+    print(json.dumps({"coverage":coverage,"scope":"recorded position/velocity text states; not independent penetration or force validation","strict_equal":all_equal,"frames":rows},indent=2,allow_nan=False))
     return 0 if all_equal else 2
 
 if __name__=="__main__":
