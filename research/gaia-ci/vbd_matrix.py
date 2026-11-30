@@ -51,17 +51,24 @@ def make_plan():
     return blocks
 
 def main():
+    global ARMS, SCENES, SEED
     p=argparse.ArgumentParser()
     for name in ("binary","selector","fixtures","output"):
         p.add_argument(name,type=Path)
     p.add_argument("--frames",type=int,default=20)
+    p.add_argument("--heldout",action="store_true")
     args=p.parse_args()
+    if args.heldout:
+        ARMS=("baseline","repeat","indexed","adaptive")
+        SCENES=tuple(f"grid{n}{suffix}" for n in (6,10,16) for suffix in ("","-shear"))
+        SEED=478911
+    replacements=ARMS[2:]
     if args.frames<1:p.error("frames must be positive")
     args.output.mkdir(parents=True,exist_ok=False)
     plan=make_plan()
     (args.output/"plan.json").write_text(json.dumps({"seed":SEED,"frames":args.frames,"blocks":plan},indent=2)+"\n")
     env0=os.environ.copy()
-    for k in ("KYOTO_CANONICAL_ORDER","KYOTO_VBD_EE_SNAPSHOT","KYOTO_VBD_EE_INDEXED"):
+    for k in ("KYOTO_CANONICAL_ORDER","KYOTO_VBD_EE_SNAPSHOT","KYOTO_VBD_EE_INDEXED","KYOTO_VBD_EE_ADAPTIVE","KYOTO_VBD_RAW_ORDER"):
         env0.pop(k,None)
     env0["KYOTO_SELECTOR_LIBRARY"]=str(args.selector.resolve(strict=True))
     audit=Path(__file__).with_name("audit_vbd_trajectory.py")
@@ -74,8 +81,9 @@ def main():
         row={**block,"arms":{},"audits":{}}
         for arm in block["order"]:
             env=env0.copy()
-            if arm in ("replacement","indexed"):env["KYOTO_VBD_EE_SNAPSHOT"]="1"
-            if arm=="indexed":env["KYOTO_VBD_EE_INDEXED"]="1"
+            if arm in replacements:env["KYOTO_VBD_EE_SNAPSHOT"]="1"
+            if arm in ("indexed","adaptive"):env["KYOTO_VBD_EE_INDEXED"]="1"
+            if arm=="adaptive":env["KYOTO_VBD_EE_ADAPTIVE"]="1"
             log=root/(arm+".log")
             cmd=[str(args.binary.resolve(strict=True)),str(config/"Models.json"),
                  str(config/"Parameters.json"),str(root/arm),str(args.frames),str(w)]
@@ -86,9 +94,10 @@ def main():
                 if rc==0:row["arms"][arm].update(timing(log,args.frames,w))
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:
                 row["arms"][arm]={"error":str(exc)}
-        for arm in ("replacement","indexed"):
+        for arm in replacements:
             cmd=[sys.executable,str(audit),str(root/"baseline"),str(root/"repeat"),str(root/arm),
                  "--frames",str(args.frames),"--logs",str(root/"baseline.log"),str(root/"repeat.log"),str(root/(arm+".log"))]
+            if arm=="adaptive":cmd.append("--adaptive")
             with (root/(arm+"-audit.json")).open("w") as out,(root/(arm+"-audit.stderr")).open("w") as err:
                 rc=subprocess.run(cmd,stdout=out,stderr=err).returncode
             row["audits"][arm]=rc
@@ -106,7 +115,7 @@ def main():
         # numerically exact blocks before reporting a configuration speedup.
         if len(valid)==4:
             for field in ("wall_ms","solver_ms"):
-                for arm in ("replacement","indexed"):
+                for arm in replacements:
                     ratios=[statistics.mean([r["arms"]["baseline"][field],r["arms"]["repeat"][field]])/r["arms"][arm][field] for r in valid]
                     item[f"{field}_{arm}_geomean"]=geomean(ratios)
                     item[f"{field}_{arm}_wins"]=sum(x>1 for x in ratios)
