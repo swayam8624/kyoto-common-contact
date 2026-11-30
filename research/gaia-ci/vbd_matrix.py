@@ -36,17 +36,18 @@ def timing(log, frames, workers):
 def geomean(xs):
     return math.exp(statistics.mean(math.log(x) for x in xs))
 
-def make_plan():
+def make_plan(configurations, cycles=1):
     rng=random.Random(SEED)
     blocks=[]
-    for scene,workers in itertools.product(SCENES,WORKERS):
-        labels=list(ARMS)
-        rng.shuffle(labels)
-        order=list(ORDERS)
-        rng.shuffle(order)
-        for rep,indices in enumerate(order):
-            blocks.append({"scene":scene,"workers":workers,"rep":rep,
-                           "order":[labels[i] for i in indices]})
+    for scene,workers in configurations:
+        for cycle in range(cycles):
+            labels=list(ARMS)
+            rng.shuffle(labels)
+            order=list(ORDERS)
+            rng.shuffle(order)
+            for rep,indices in enumerate(order):
+                blocks.append({"scene":scene,"workers":workers,"rep":cycle*4+rep,
+                               "order":[labels[i] for i in indices]})
     rng.shuffle(blocks)
     return blocks
 
@@ -57,15 +58,23 @@ def main():
         p.add_argument(name,type=Path)
     p.add_argument("--frames",type=int,default=20)
     p.add_argument("--heldout",action="store_true")
+    p.add_argument("--stress",action="store_true",help="16 blocks for each of the three previously failed configurations")
     args=p.parse_args()
     if args.heldout:
         ARMS=("baseline","repeat","indexed","adaptive")
         SCENES=tuple(f"grid{n}{suffix}" for n in (6,10,16) for suffix in ("","-shear"))
         SEED=478911
     replacements=ARMS[2:]
+    configurations=list(itertools.product(SCENES,WORKERS))
+    cycles=1
+    if args.stress:
+        if not args.heldout:p.error("--stress requires --heldout")
+        configurations=[("grid10",4),("grid10-shear",8),("grid16",4)]
+        cycles=4
+        SEED=910347
     if args.frames<1:p.error("frames must be positive")
     args.output.mkdir(parents=True,exist_ok=False)
-    plan=make_plan()
+    plan=make_plan(configurations,cycles)
     (args.output/"plan.json").write_text(json.dumps({"seed":SEED,"frames":args.frames,"blocks":plan},indent=2)+"\n")
     env0=os.environ.copy()
     for k in ("KYOTO_CANONICAL_ORDER","KYOTO_VBD_EE_SNAPSHOT","KYOTO_VBD_EE_INDEXED","KYOTO_VBD_EE_ADAPTIVE","KYOTO_VBD_RAW_ORDER"):
@@ -107,13 +116,13 @@ def main():
         (root/"result.json").write_text(json.dumps(row,indent=2)+"\n")
         print(f"{scene} workers={w} repetition={rep} valid={row['valid']}",flush=True)
     groups=[]
-    for scene,w in itertools.product(SCENES,WORKERS):
+    for scene,w in configurations:
         group=[r for r in all_rows if r["scene"]==scene and r["workers"]==w]
         valid=[r for r in group if r["valid"]]
         item={"scene":scene,"workers":w,"blocks":len(group),"valid_blocks":len(valid)}
-        # No favorable-subset performance estimate: require all four complete,
+        # No favorable-subset performance estimate: require all complete,
         # numerically exact blocks before reporting a configuration speedup.
-        if len(valid)==4:
+        if len(valid)==4*cycles:
             for field in ("wall_ms","solver_ms"):
                 for arm in replacements:
                     ratios=[statistics.mean([r["arms"]["baseline"][field],r["arms"]["repeat"][field]])/r["arms"][arm][field] for r in valid]
