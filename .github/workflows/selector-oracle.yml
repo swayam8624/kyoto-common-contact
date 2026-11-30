@@ -4,6 +4,7 @@ on:
     paths:
       - 'research/gaia-ci/frozen/**'
       - 'research/gaia-ci/selector_oracle.py'
+      - 'research/gaia-ci/selector_extreme_oracle.py'
       - '.github/workflows/selector-oracle.yml'
   workflow_dispatch:
 permissions:
@@ -45,6 +46,7 @@ jobs:
           set -euo pipefail
           lib="$(find receipts -name 'libselector.*' -print -quit)"
           python research/gaia-ci/selector_oracle.py "$lib" receipts/results.json
+          python research/gaia-ci/selector_extreme_oracle.py "$lib" receipts/extreme-results.json
           git rev-parse HEAD > receipts/commit.txt
           git hash-object research/gaia-ci/frozen/* > receipts/source-blobs.txt
       - uses: actions/upload-artifact@v4
