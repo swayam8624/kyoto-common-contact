@@ -23,8 +23,8 @@ class TrajectoryAudit(unittest.TestCase):
     def state(self,arm,f,pos):
         path=arm/'RecoveryStates'/f'A{f:08d}.json'
         path.write_text(json.dumps({'frameId':f,'curTime':f*.01,'format':'text','meshesState':[{'position':[pos],'velocities':[[1.,0.,0.]]}]}))
-    def run_audit(self):
-        return subprocess.run([sys.executable,str(AUDIT),*map(str,self.arms),'--frames','1','--logs',*map(str,self.logs)],capture_output=True,text=True)
+    def run_audit(self,*flags):
+        return subprocess.run([sys.executable,str(AUDIT),*map(str,self.arms),'--frames','1','--logs',*map(str,self.logs),*flags],capture_output=True,text=True)
     def test_exact(self):
         p=self.run_audit(); self.assertEqual(p.returncode,0,p.stderr)
         self.assertTrue(json.loads(p.stdout)['strict_equal'])
@@ -53,5 +53,25 @@ class TrajectoryAudit(unittest.TestCase):
     def test_worker_mismatch(self):
         self.logs[2].write_text('KYOTO_VBD_EE_BATCH 2 4 1\nKYOTO_VBD_COMPLETE 1 2 10\n')
         self.assertIn('worker counts differ',self.run_audit().stderr)
+
+    def test_adaptive_fallback(self):
+        self.logs[2].write_text('KYOTO_VBD_EE_ROUTE 0 300 4\nKYOTO_VBD_COMPLETE 1 4 10\n')
+        p=self.run_audit('--adaptive'); self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(json.loads(p.stdout)['coverage'][2]['fallback_batches'],1)
+    def test_adaptive_selected(self):
+        self.logs[2].write_text('KYOTO_VBD_EE_ROUTE 1 700 4\nKYOTO_VBD_EE_BATCH 700 1000 20\nKYOTO_VBD_COMPLETE 1 4 10\n')
+        p=self.run_audit('--adaptive'); self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(json.loads(p.stdout)['coverage'][2]['queries'],700)
+    def test_adaptive_wrong_route(self):
+        self.logs[2].write_text('KYOTO_VBD_EE_ROUTE 0 700 4\nKYOTO_VBD_COMPLETE 1 4 10\n')
+        self.assertIn('disagrees with frozen rule',self.run_audit('--adaptive').stderr)
+    def test_adaptive_missing_batch(self):
+        self.logs[2].write_text('KYOTO_VBD_EE_ROUTE 1 700 4\nKYOTO_VBD_COMPLETE 1 4 10\n')
+        self.assertIn('selected batch coverage mismatch',self.run_audit('--adaptive').stderr)
+    def test_adaptive_missing_routes(self):
+        self.assertIn('missing adaptive route receipts',self.run_audit('--adaptive').stderr)
+    def test_adaptive_baseline_route(self):
+        self.logs[0].write_text('KYOTO_VBD_EE_ROUTE 0 300 4\nKYOTO_VBD_COMPLETE 1 4 10\n')
+        self.assertIn('baseline unexpectedly routed',self.run_audit('--adaptive').stderr)
 
 if __name__=='__main__': unittest.main()
