@@ -10,12 +10,12 @@ TEMPLATE = Path("Simulator/VBDCloth/ParameterGen/Parameters/S01_Twisting/C50_Twi
 def save(path,obj):
     path.write_text(json.dumps(obj,indent=2)+"\n")
 
-def build(upstream, fixtures, output):
+def build(upstream, fixtures, output, sizes=(4,8,12)):
     template=upstream/TEMPLATE
     original=json.loads((template/"Models.json").read_text())["Models"][0]
     parameters=json.loads((template/"Parameters.json").read_text())
     output.mkdir(parents=True,exist_ok=False)
-    for n in (4,8,12):
+    for n in sizes:
         root=output/f"grid{n}"
         root.mkdir()
         color=root/"vertex-colors.json"
@@ -59,5 +59,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     for name in ("upstream","fixtures","output"):
         parser.add_argument(name,type=Path)
+    parser.add_argument('--sizes',type=int,nargs='+',default=[4,8,12])
     args=parser.parse_args()
-    build(args.upstream,args.fixtures,args.output)
+    build(args.upstream,args.fixtures,args.output,args.sizes)
