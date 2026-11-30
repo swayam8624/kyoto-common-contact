@@ -1,6 +1,6 @@
 import pathlib,sys,math
 out=pathlib.Path(sys.argv[1]);out.mkdir(parents=True,exist_ok=True)
-for n in (4,8,12):
+for n in (tuple(map(int,sys.argv[2:])) or (4,8,12)):
     for layer in range(2):
         with (out/f'grid{n}_{layer}.obj').open('w') as f:
             for j in range(n):
