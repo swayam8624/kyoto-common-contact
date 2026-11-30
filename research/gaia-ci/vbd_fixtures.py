@@ -15,7 +15,7 @@ def build(upstream, fixtures, output):
     original=json.loads((template/"Models.json").read_text())["Models"][0]
     parameters=json.loads((template/"Parameters.json").read_text())
     output.mkdir(parents=True,exist_ok=False)
-    for n in (4,8):
+    for n in (4,8,12):
         root=output/f"grid{n}"
         root.mkdir()
         color=root/"vertex-colors.json"
@@ -46,6 +46,14 @@ def build(upstream, fixtures, output):
             outputStatistics=True,outputStatisticsStep=1,
             saveIntermediateResults=False,showSubstepProgress=False)
         save(root/"Parameters.json",p)
+        # Preserve the original closing workload. Add a tangential-motion case
+        # with the same initial geometry, material and contact settings.
+        shear=output/f"grid{n}-shear"
+        shear.mkdir()
+        shear_meshes=copy.deepcopy(meshes)
+        shear_meshes[1]["initialVelocity"]=[.15,0.,-.06]
+        save(shear/"Models.json",{"Models":shear_meshes})
+        save(shear/"Parameters.json",p)
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
