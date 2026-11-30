@@ -69,7 +69,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unset KYOTO_CANONICAL_ORDER KYOTO_VBD_EE_SNAPSHOT KYOTO_VBD_EE_INDEXED
+          unset KYOTO_CANONICAL_ORDER KYOTO_VBD_EE_SNAPSHOT KYOTO_VBD_EE_INDEXED KYOTO_VBD_RAW_ORDER
           export KYOTO_SELECTOR_LIBRARY="$PWD/gaia-vbd-link/libkyoto_selector.so"
           python3 research/gaia-ci/fixtures.py fixtures
           python3 research/gaia-ci/vbd_fixtures.py gaia-upstream fixtures vbd-fixtures
@@ -89,6 +89,26 @@ jobs:
               python3 research/gaia-ci/audit_vbd_trajectory.py "$out/baseline" "$out/repeat" "$out/indexed" --frames 10 --logs "$out/baseline.log" "$out/repeat.log" "$out/indexed.log" | tee "$out/indexed-audit.json"
             done
           done
+      - name: Compare against original Embree callback ordering
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset KYOTO_VBD_EE_SNAPSHOT KYOTO_VBD_EE_INDEXED
+          export KYOTO_VBD_RAW_ORDER=1
+          for grid in grid4 grid8; do
+            for workers in 1 4; do
+              out="receipts/trajectories/$grid-w$workers"
+              for arm in raw-baseline raw-repeat; do
+                timeout 180s gaia-vbd-link/gaia_probe "vbd-fixtures/$grid/Models.json" "vbd-fixtures/$grid/Parameters.json" "$out/$arm" 10 "$workers" 2>&1 | tee "$out/$arm.log"
+              done
+              rc=0
+              python3 research/gaia-ci/audit_vbd_trajectory.py "$out/raw-baseline" "$out/raw-repeat" "$out/indexed" --frames 10 --logs "$out/raw-baseline.log" "$out/raw-repeat.log" "$out/indexed.log" | tee "$out/raw-order-audit.json" || rc=$?
+              echo "$rc" > "$out/raw-order-audit.exit"
+              # Numerical divergence is a reported experimental result, not invalid data.
+              test "$rc" = 0 || test "$rc" = 2
+            done
+          done
+          unset KYOTO_VBD_RAW_ORDER
       - name: Execute balanced full-solver matrix
         shell: bash
         run: |
