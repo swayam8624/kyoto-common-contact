@@ -7,3 +7,6 @@ set(IPC_TOOLKIT_WITH_SIMD OFF CACHE BOOL "" FORCE)
 add_subdirectory("${IPC_SOURCE}" ipc-build)
 add_executable(ipc_transfer transfer.cpp ../gaia-ci/frozen/selector.cpp)
 target_link_libraries(ipc_transfer PRIVATE ipc::toolkit TBB::tbb)
+
+add_executable(ipc_adaptive adaptive_transfer.cpp ../gaia-ci/frozen/selector.cpp)
+target_link_libraries(ipc_adaptive PRIVATE ipc::toolkit TBB::tbb)
