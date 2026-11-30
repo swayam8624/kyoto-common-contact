@@ -6,6 +6,19 @@
 #include <stdexcept>
 #include <string>
 
+// Measure actual runStep() separately from output serialization and framework I/O.
+class TimedVBD final : public GAIA::VBDClothSimulationFramework {
+public:
+    double solver_ms=0;
+    unsigned steps=0;
+    void runStep() override {
+        const auto begin=std::chrono::steady_clock::now();
+        GAIA::VBDClothSimulationFramework::runStep();
+        solver_ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count();
+        ++steps;
+    }
+};
+
 // Drive the real upstream framework, not an approximation of its integration.
 int main(int argc, char** argv) {
     try {
@@ -15,7 +28,7 @@ int main(int argc, char** argv) {
         if(frames<1 || workers<1) throw std::invalid_argument("invalid experiment dimensions");
         if(std::filesystem::exists(argv[3])) throw std::runtime_error("output already exists");
         tbb::global_control limit(tbb::global_control::max_allowed_parallelism, workers);
-        GAIA::VBDClothSimulationFramework physics;
+        TimedVBD physics;
         physics.loadRunningparameters(argv[1],argv[2],argv[3]);
         auto& p=physics.physicsParams();
         p.numFrames=frames;
@@ -35,6 +48,8 @@ int main(int argc, char** argv) {
         physics.simulate();
         const auto stop=std::chrono::steady_clock::now();
         if(physics.frameId!=frames)throw std::runtime_error("incomplete simulation");
+        if(physics.steps!=unsigned(frames))throw std::runtime_error("solver step count mismatch");
+        std::cout<<"KYOTO_VBD_SOLVER_MS "<<physics.steps<<" "<<physics.solver_ms<<std::endl;
         std::cout<<"KYOTO_VBD_COMPLETE "<<physics.frameId<<" "<<workers<<" "
                  <<std::chrono::duration<double,std::milli>(stop-start).count()<<std::endl;
         return 0;
