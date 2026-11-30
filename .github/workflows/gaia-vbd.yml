@@ -19,7 +19,7 @@ concurrency:
 jobs:
   vbd:
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Verify trajectory auditor before compiling
@@ -59,6 +59,7 @@ jobs:
           nm -C "$obj" > receipts/vbd-symbols.txt
           grep -F "kyoto_gaia::begin_solver_ee" receipts/vbd-symbols.txt
       - name: Link actual upstream headless VBD executable
+        id: vbd_link
         run: |
           set -euo pipefail
           cmake -S research/gaia-ci -B gaia-vbd-link -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DGAIA_SOURCE="$PWD/gaia-upstream" -DKYOTO_COMPARE=ON -DKYOTO_VBD_COMPILE=ON -DKYOTO_VBD_LINK=ON 2>&1 | tee receipts/link-configure.log
@@ -109,7 +110,17 @@ jobs:
             done
           done
           unset KYOTO_VBD_RAW_ORDER
+      - name: Execute frozen adaptive policy on held-out VBD workloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 research/gaia-ci/fixtures.py heldout-obj 6 10 16
+          python3 research/gaia-ci/vbd_fixtures.py gaia-upstream heldout-obj heldout-fixtures --sizes 6 10 16
+          cp -a heldout-fixtures receipts/
+          cp -a heldout-obj receipts/
+          python3 research/gaia-ci/vbd_matrix.py gaia-vbd-link/gaia_probe gaia-vbd-link/libkyoto_selector.so heldout-fixtures receipts/heldout --frames 20 --heldout
       - name: Execute balanced full-solver matrix
+        if: always() && steps.vbd_link.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
