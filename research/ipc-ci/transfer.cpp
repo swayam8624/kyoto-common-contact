@@ -1,0 +1,65 @@
+#include "kyoto_ipc.hpp"
+#include <ipc/broad_phase/brute_force.hpp>
+#include <ipc/broad_phase/lbvh.hpp>
+#include <ipc/candidates/candidates.hpp>
+#include <tbb/global_control.h>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <set>
+#include <iomanip>
+
+using Clock=std::chrono::steady_clock;
+template<class C> void equal(std::vector<C> a,std::vector<C> b){
+    std::sort(a.begin(),a.end());std::sort(b.begin(),b.end());
+    if(a!=b)throw std::runtime_error("candidate mismatch");
+    if(std::adjacent_find(a.begin(),a.end())!=a.end())throw std::runtime_error("duplicate candidates");
+}
+template<class C> size_t check(ipc::BroadPhase& a,ipc::BroadPhase& b,ipc::BroadPhase& c,
+                              void(ipc::BroadPhase::*method)(std::vector<C>&)const){
+    std::vector<C> x,y,z;(a.*method)(x);(b.*method)(y);(c.*method)(z);
+    equal(x,y);equal(x,z);return x.size();
+}
+int main(){try{
+ std::cout<<std::setprecision(17);
+ std::cout<<"size,workers,frame,swept,filter,candidates,lbvh_ms,kyoto_ms,ccd_safe,step\n";
+ for(int n:{3,5,8})for(int workers:{1,4}){
+  tbb::global_control limit(tbb::global_control::max_allowed_parallelism,workers);
+  Eigen::MatrixXd V(2*n*n,3);std::vector<std::array<int,3>> tris;std::set<std::pair<int,int>> edges;
+  for(int l=0;l<2;++l)for(int y=0;y<n;++y)for(int x=0;x<n;++x){
+   int i=l*n*n+y*n+x;V.row(i)<<x*.25+l*.035,y*.25+l*.019,l*.075+.001*std::sin(x+y);
+   if(x+1<n&&y+1<n){tris.push_back({i,i+1,i+n+1});tris.push_back({i,i+n+1,i+n});}
+  }
+  for(auto t:tris)for(int k=0;k<3;++k){auto i=t[k],j=t[(k+1)%3];edges.emplace(std::min(i,j),std::max(i,j));}
+  Eigen::MatrixXi E(edges.size(),2),F(tris.size(),3);int i=0;
+  for(auto e:edges){E.row(i++)<<e.first,e.second;}
+  for(int j=0;j<int(tris.size());++j)F.row(j)<<tris[j][0],tris[j][1],tris[j][2];
+  ipc::CollisionMesh mesh(V,E,F);
+  ipc::BruteForce brute;ipc::LBVH base;KyotoIPC kyoto;
+  for(int filter=0;filter<2;++filter)for(int f=0;f<6;++f)for(int swept=0;swept<2;++swept){
+   Eigen::MatrixXd A=V,B=V;
+   for(int j=n*n;j<A.rows();++j){A(j,0)+=.004*f;B(j,0)+=.004*f+.02;B(j,2)-=f%2?.13:.01;}
+   auto pred=ipc::CollisionFilter([=](size_t a,size_t b){return !filter || (a/size_t(n*n)!=b/size_t(n*n));});
+   brute.can_vertices_collide=pred;base.can_vertices_collide=pred;kyoto.can_vertices_collide=pred;
+   auto build=[&](ipc::BroadPhase& p){if(swept)p.build(A,B,E,F,.05);else p.build(A,E,F,.05);};
+   build(brute);build(base);build(kyoto);
+   size_t total=0;
+   total+=check(brute,base,kyoto,&ipc::BroadPhase::detect_vertex_vertex_candidates);
+   total+=check(brute,base,kyoto,&ipc::BroadPhase::detect_edge_vertex_candidates);
+   total+=check(brute,base,kyoto,&ipc::BroadPhase::detect_edge_edge_candidates);
+   total+=check(brute,base,kyoto,&ipc::BroadPhase::detect_face_vertex_candidates);
+   total+=check(brute,base,kyoto,&ipc::BroadPhase::detect_edge_face_candidates);
+   total+=check(brute,base,kyoto,&ipc::BroadPhase::detect_face_face_candidates);
+   ipc::Candidates a,b;
+   auto run=[&](ipc::BroadPhase& p,ipc::Candidates& c){auto start=Clock::now();build(p);p.detect_collision_candidates(c);return std::chrono::duration<double,std::milli>(Clock::now()-start).count();};
+   double t,u;if(f%2){u=run(kyoto,b);t=run(base,a);}else{t=run(base,a);u=run(kyoto,b);}
+   equal(a.ee_candidates,b.ee_candidates);equal(a.fv_candidates,b.fv_candidates);
+   bool safe=true;double step=1;
+   if(swept){safe=a.is_step_collision_free(mesh,A,B);step=a.compute_collision_free_stepsize(mesh,A,B);
+    if(safe!=b.is_step_collision_free(mesh,A,B)||step!=b.compute_collision_free_stepsize(mesh,A,B))throw std::runtime_error("CCD mismatch");
+    if(!std::isfinite(step)||step<0||step>1)throw std::runtime_error("invalid step");}
+   std::cout<<n<<','<<workers<<','<<f<<','<<swept<<','<<filter<<','<<total<<','<<t<<','<<u<<','<<safe<<','<<step<<'\n'<<std::flush;
+  }
+ }
+ std::cout<<"IPC_COMPLETE 144\n";return 0;
+ }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
