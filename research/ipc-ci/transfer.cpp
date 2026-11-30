@@ -2,6 +2,8 @@
 #include <ipc/broad_phase/brute_force.hpp>
 #include <ipc/broad_phase/lbvh.hpp>
 #include <ipc/candidates/candidates.hpp>
+#include <ipc/collisions/normal/normal_collisions.hpp>
+#include <ipc/potentials/barrier_potential.hpp>
 #include <tbb/global_control.h>
 #include <chrono>
 #include <cmath>
@@ -18,11 +20,17 @@ template<class C> void equal(std::vector<C> a,std::vector<C> b){
 template<class C> size_t check(ipc::BroadPhase& a,ipc::BroadPhase& b,ipc::BroadPhase& c,
                               void(ipc::BroadPhase::*method)(std::vector<C>&)const){
     std::vector<C> x,y,z;(a.*method)(x);(b.*method)(y);(c.*method)(z);
-    equal(x,y);equal(x,z);return x.size();
+    equal(x,z);
+    // LBVH rounds double bounds outward to float. Its extra conservative
+    // candidates are permitted, but it must contain every exact overlap.
+    std::sort(x.begin(),x.end());std::sort(y.begin(),y.end());
+    if(!std::includes(y.begin(),y.end(),x.begin(),x.end()))
+        throw std::runtime_error("LBVH missed exact candidate");
+    return x.size();
 }
 int main(){try{
  std::cout<<std::setprecision(17);
- std::cout<<"size,workers,frame,swept,filter,candidates,lbvh_ms,kyoto_ms,ccd_safe,step\n";
+ std::cout<<"size,workers,frame,swept,filter,candidates,lbvh_ms,kyoto_ms,ccd_safe,step,ipc_active,ogc_active,ipc_energy,ogc_energy,grad_max,hessian_max\n";
  for(int n:{3,5,8})for(int workers:{1,4}){
   tbb::global_control limit(tbb::global_control::max_allowed_parallelism,workers);
   Eigen::MatrixXd V(2*n*n,3);std::vector<std::array<int,3>> tris;std::set<std::pair<int,int>> edges;
@@ -53,12 +61,41 @@ int main(){try{
    ipc::Candidates a,b;
    auto run=[&](ipc::BroadPhase& p,ipc::Candidates& c){auto start=Clock::now();build(p);p.detect_collision_candidates(c);return std::chrono::duration<double,std::milli>(Clock::now()-start).count();};
    double t,u;if(f%2){u=run(kyoto,b);t=run(base,a);}else{t=run(base,a);u=run(kyoto,b);}
-   equal(a.ee_candidates,b.ee_candidates);equal(a.fv_candidates,b.fv_candidates);
+   // Compare candidate sets with the exact double-box oracle, not float LBVH.
+   ipc::Candidates oracle;build(brute);brute.detect_collision_candidates(oracle);
+   equal(oracle.ee_candidates,b.ee_candidates);equal(oracle.fv_candidates,b.fv_candidates);
+   // Canonicalize each arm before downstream reduction, without removing pairs.
+   std::sort(a.ee_candidates.begin(),a.ee_candidates.end());std::sort(a.fv_candidates.begin(),a.fv_candidates.end());
+   std::sort(b.ee_candidates.begin(),b.ee_candidates.end());std::sort(b.fv_candidates.begin(),b.fv_candidates.end());
    bool safe=true;double step=1;
    if(swept){safe=a.is_step_collision_free(mesh,A,B);step=a.compute_collision_free_stepsize(mesh,A,B);
     if(safe!=b.is_step_collision_free(mesh,A,B)||step!=b.compute_collision_free_stepsize(mesh,A,B))throw std::runtime_error("CCD mismatch");
     if(!std::isfinite(step)||step<0||step>1)throw std::runtime_error("invalid step");}
-   std::cout<<n<<','<<workers<<','<<f<<','<<swept<<','<<filter<<','<<total<<','<<t<<','<<u<<','<<safe<<','<<step<<'\n'<<std::flush;
+   // Actual upstream IPC and OGC contact assembly and barrier derivatives.
+   // Both receive the same mesh and topology filtering through the upstream API.
+   mesh.can_collide=pred;
+   size_t active[2]={};double energy[2]={},grad_max=0,hessian_max=0;
+   ipc::BarrierPotential barrier(.10,1.0);
+   for(int type=0;type<2;++type){
+      ipc::NormalCollisions ca,cb;
+      auto set=type==0?ipc::NormalCollisions::CollisionSetType::IPC:ipc::NormalCollisions::CollisionSetType::OGC;
+      ca.set_collision_set_type(set);cb.set_collision_set_type(set);
+      ca.build(mesh,A,.10,0,&base);cb.build(mesh,A,.10,0,&kyoto);
+      if(ca.size()!=cb.size()||ca.empty())throw std::runtime_error("active contact mismatch or vacuous case");
+      active[type]=ca.size();
+      double ea=barrier(ca,mesh,A),eb=barrier(cb,mesh,A);
+      auto ga=barrier.gradient(ca,mesh,A),gb=barrier.gradient(cb,mesh,A);
+      Eigen::MatrixXd ha=barrier.hessian(ca,mesh,A),hb=barrier.hessian(cb,mesh,A);
+      if(!std::isfinite(ea)||!std::isfinite(eb)||!ga.allFinite()||!gb.allFinite()||!ha.allFinite()||!hb.allFinite())
+          throw std::runtime_error("nonfinite barrier output");
+      double g=(ga-gb).cwiseAbs().maxCoeff(),h=(ha-hb).cwiseAbs().maxCoeff();
+      if(std::abs(ea-eb)>1e-10*std::max(1.,std::abs(ea)) ||
+          g>1e-10*std::max(1.,ga.cwiseAbs().maxCoeff()) ||
+          h>1e-10*std::max(1.,ha.cwiseAbs().maxCoeff()))
+          throw std::runtime_error("barrier derivative mismatch");
+      energy[type]=ea;grad_max=std::max(grad_max,g);hessian_max=std::max(hessian_max,h);
+   }
+   std::cout<<n<<','<<workers<<','<<f<<','<<swept<<','<<filter<<','<<total<<','<<t<<','<<u<<','<<safe<<','<<step<<','<<active[0]<<','<<active[1]<<','<<energy[0]<<','<<energy[1]<<','<<grad_max<<','<<hessian_max<<'\n'<<std::flush;
   }
  }
  std::cout<<"IPC_COMPLETE 144\n";return 0;
