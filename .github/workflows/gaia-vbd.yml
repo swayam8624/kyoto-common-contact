@@ -19,7 +19,7 @@ concurrency:
 jobs:
   vbd:
     runs-on: ubuntu-22.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Verify trajectory auditor before compiling
@@ -89,6 +89,11 @@ jobs:
               python3 research/gaia-ci/audit_vbd_trajectory.py "$out/baseline" "$out/repeat" "$out/indexed" --frames 10 --logs "$out/baseline.log" "$out/repeat.log" "$out/indexed.log" | tee "$out/indexed-audit.json"
             done
           done
+      - name: Execute balanced full-solver matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 research/gaia-ci/vbd_matrix.py gaia-vbd-link/gaia_probe gaia-vbd-link/libkyoto_selector.so vbd-fixtures receipts/matrix --frames 20
       - uses: actions/upload-artifact@v4
         if: always()
         with:
