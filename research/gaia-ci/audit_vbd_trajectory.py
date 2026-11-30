@@ -47,6 +47,7 @@ def main():
     for name in ("baseline","repeat","replacement"):
         p.add_argument(name,type=Path)
     p.add_argument("--frames",type=int,required=True)
+    p.add_argument("--adaptive",action="store_true",help="audit frozen route and permit verified original-detector fallback")
     p.add_argument("--logs",type=Path,nargs=3,required=True,metavar=("BASELINE","REPEAT","REPLACEMENT"))
     args=p.parse_args()
     if args.frames<1:
@@ -67,9 +68,20 @@ def main():
         if not math.isfinite(timing) or timing<=0: raise ValueError(f"{log}: invalid elapsed time")
         batches=[tuple(map(int,x)) for x in re.findall(r"^KYOTO_VBD_EE_BATCH (\d+) (\d+) (\d+)$",text,re.M)]
         if arm<2 and batches: raise ValueError("baseline unexpectedly used replacement")
-        if arm==2 and (not batches or any(q<=0 or c<=0 for q,c,_ in batches) or sum(x[2] for x in batches)<=0):
+        routes=[tuple(map(int,x)) for x in re.findall(r"^KYOTO_VBD_EE_ROUTE (\d+) (\d+) (\d+)$",text,re.M)]
+        if arm<2 and routes: raise ValueError("baseline unexpectedly routed queries")
+        if arm==2 and args.adaptive:
+            if not routes: raise ValueError("missing adaptive route receipts")
+            if any(q<=0 or w!=int(completed[0][1]) or k!=int(q >= (300 if w==1 else 700)) for k,q,w in routes):
+                raise ValueError("adaptive route disagrees with frozen rule")
+            if [q for k,q,w in routes if k] != [q for q,c,n in batches]:
+                raise ValueError("adaptive selected batch coverage mismatch")
+        elif routes:
+            raise ValueError("unexpected adaptive route")
+        if arm==2 and (not args.adaptive or any(k for k,q,w in routes)) and (not batches or any(q<=0 or c<=0 for q,c,_ in batches) or sum(x[2] for x in batches)<=0):
             raise ValueError("replacement missing nonzero actual contact coverage")
         coverage.append({"workers":int(completed[0][1]),"elapsed_ms":timing,
+                         "routes":len(routes),"fallback_batches":sum(k==0 for k,q,w in routes),
                          "batches":len(batches),"queries":sum(x[0] for x in batches),
                          "candidates":sum(x[1] for x in batches),"contacts":sum(x[2] for x in batches)})
     if len({x["workers"] for x in coverage})!=1:
