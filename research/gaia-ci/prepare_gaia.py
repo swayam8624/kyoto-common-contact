@@ -8,7 +8,10 @@ parser.add_argument('--canonical-probe', action='store_true')
 parser.add_argument('--solver-order', action='store_true', help='Sort actual FV/EE detector results, not just probe output')
 parser.add_argument('--snapshot-probe', action='store_true')
 parser.add_argument('--vbd-hook', action='store_true', help='Patch actual VBD EE batch; no diagnostic main')
+parser.add_argument('--deterministic-vbd', action='store_true', help='Independent solver determinism control; canonical face-link accumulation and race-free refresh flag')
 args=parser.parse_args()
+if args.deterministic_vbd and not args.vbd_hook:
+    parser.error('--deterministic-vbd requires --vbd-hook')
 if args.vbd_hook:
     args.snapshot_probe=True
     args.solver_order=True
@@ -91,6 +94,41 @@ struct SolverEEScope {
     anchor='using namespace GAIA;'
     assert src.count(anchor)==1
     src=src.replace(anchor,anchor+'\n'+declaration)
+    if args.deterministic_vbd:
+        # The original VF callbacks append face links concurrently. Canonicalize
+        # only the reverse links after all workers join; never reorder the VF
+        # payload itself because contactId indexes it.
+        marker='// only do ee collision detection if the mesh is simulated'
+        start=src.index('void GAIA::VBDClothSimulationFramework::applyCollisionDetection()')
+        pos=src.index(marker,start)
+        src=src[:pos]+'''// Deterministic reverse-link accumulation; shared by every arm.
+    for(size_t m=0;m<triMeshesAll.size();++m) {
+        const auto n=getMesh(m).numFaces();
+        cpu_parallel_for(0,n,[&](int f) {
+            auto& links=pClothContactDetector->getFaceContactInfo(m,f);
+            if(links.size()<2)return;
+            std::vector<FVContactInfo> ordered;
+            ordered.reserve(links.size());
+            for(size_t j=0;j<links.size();++j)ordered.push_back(links[j]);
+            std::sort(ordered.begin(),ordered.end(),[](const auto& a,const auto& b){
+                return std::tie(a.meshIdVSide,a.vertexId,a.contactId) <
+                       std::tie(b.meshIdVSide,b.vertexId,b.contactId);
+            });
+            for(size_t j=0;j<ordered.size();++j)links[j]=ordered[j];
+        });
+    }
+    '''+src[pos:]
+        src='#include <algorithm>\n#include <tuple>\n'+src
+        # A false truncation from a later worker must not cancel a true request.
+        for flag in ('truncationNeeded','truncationHappened'):
+            old='collisionDetectionRequired = '+flag+';'
+            assert src.count(old)==1
+            src=src.replace(old,'if ('+flag+') collisionDetectionRequired.store(true, std::memory_order_relaxed);')
+        h=v.with_suffix('.h')
+        hs=h.read_text()
+        old='bool collisionDetectionRequired = true;'
+        assert hs.count(old)==1
+        h.write_text('#include <atomic>\n'+hs.replace(old,'std::atomic<bool> collisionDetectionRequired{true};'))
     v.write_text(src)
 
 print('Patched only original detector translation unit; all original callbacks retained.')
