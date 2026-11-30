@@ -10,7 +10,7 @@ permissions:
 jobs:
   ipc:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Pin upstream and install build tools
@@ -28,13 +28,19 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S research/ipc-ci -B ipc-build -G Ninja -DIPC_SOURCE="$PWD/ipc-upstream" -DCMAKE_BUILD_TYPE=Release 2>&1 | tee receipts/configure.log
-          cmake --build ipc-build --target ipc_transfer --parallel 2 2>&1 | tee receipts/build.log
+          cmake --build ipc-build --target ipc_transfer ipc_adaptive --parallel 2 2>&1 | tee receipts/build.log
       - name: Execute all six candidate families and CCD
         run: |
           set -euo pipefail
           ipc-build/ipc_transfer 2>&1 | tee receipts/transfer.csv
           grep -Fx 'IPC_COMPLETE 144' receipts/transfer.csv
           test "$(grep -cE '^[0-9]+,' receipts/transfer.csv)" = 144
+      - name: Execute frozen adaptive policy held-out workloads
+        run: |
+          set -euo pipefail
+          ipc-build/ipc_adaptive 2>&1 | tee receipts/adaptive.csv
+          grep -Fx 'IPC_ADAPTIVE_COMPLETE 1536' receipts/adaptive.csv
+          test "$(grep -cE '^[0-9]+,' receipts/adaptive.csv)" = 1536
       - uses: actions/upload-artifact@v4
         if: always()
         with:
