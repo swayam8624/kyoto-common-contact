@@ -66,6 +66,7 @@ if args.vbd_hook:
 #include <cstdlib>
 #include <stdexcept>
 namespace kyoto_gaia {
+bool select_solver_ee(GAIA::ClothContactDetector&, std::size_t);
 void begin_solver_ee(GAIA::ClothContactDetector&, std::size_t);
 void end_solver_ee();
 void abort_solver_ee() noexcept;
@@ -74,6 +75,10 @@ struct SolverEEScope {
     SolverEEScope(GAIA::ClothContactDetector& d, std::size_t n)
         : enabled(std::getenv("KYOTO_VBD_EE_SNAPSHOT") != nullptr) {
         if(enabled && std::getenv("KYOTO_VBD_RAW_ORDER")) throw std::runtime_error("raw order is a baseline-only control");
+        if(std::getenv("KYOTO_VBD_EE_ADAPTIVE")) {
+            if(!enabled)throw std::runtime_error("adaptive EE requires snapshot scope");
+            enabled=select_solver_ee(d,n);
+        }
         if(enabled) begin_solver_ee(d,n);
     }
     void finish(){if(enabled){enabled=false;end_solver_ee();}}
