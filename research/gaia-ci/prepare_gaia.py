@@ -38,6 +38,9 @@ if args.solver_order:
         sort = ('\n\tauto key = [](const auto& p){return std::make_tuple(' + key +
                 ');};\n\tstd::sort(pResult->contactPts.begin(), pResult->contactPts.end(),'
                 '[&](const auto& a,const auto& b){return key(a)<key(b);});')
+        if args.vbd_hook:
+            # Explicit uncanonicalized Embree control; never enabled for replacement.
+            sort = "\n\tif (!std::getenv(\"KYOTO_VBD_RAW_ORDER\")) {" + sort + "\n\t}"
         s = s.replace(call, call + sort)
 if args.snapshot_probe:
     update_anchor = 'void GAIA::ClothContactDetector::updateBVH(RTCBuildQuality sceneQuality)\n{'
@@ -61,6 +64,7 @@ if args.vbd_hook:
     src=src[:b]+'\n\t{\n\t\tkyoto_gaia::SolverEEScope kyotoScope(*pClothContactDetector, baseTriMeshesForSimulation.size());'+src[b:c]+'\n\t\tkyotoScope.finish();\n\t}'+src[c:]
     declaration = """
 #include <cstdlib>
+#include <stdexcept>
 namespace kyoto_gaia {
 void begin_solver_ee(GAIA::ClothContactDetector&, std::size_t);
 void end_solver_ee();
@@ -69,6 +73,7 @@ struct SolverEEScope {
     bool enabled;
     SolverEEScope(GAIA::ClothContactDetector& d, std::size_t n)
         : enabled(std::getenv("KYOTO_VBD_EE_SNAPSHOT") != nullptr) {
+        if(enabled && std::getenv("KYOTO_VBD_RAW_ORDER")) throw std::runtime_error("raw order is a baseline-only control");
         if(enabled) begin_solver_ee(d,n);
     }
     void finish(){if(enabled){enabled=false;end_solver_ee();}}
