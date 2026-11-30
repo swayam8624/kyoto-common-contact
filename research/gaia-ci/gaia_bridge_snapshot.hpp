@@ -4,6 +4,7 @@
 // replaces the closest-feature tests, topology filters, or contact callbacks.
 #include <dlfcn.h>
 #include <atomic>
+#include <tbb/global_control.h>
 #include <iostream>
 #include "replay_snapshot.hpp"
 #include <algorithm>
@@ -107,6 +108,21 @@ static void begin_indexed_ee(GAIA::ClothContactDetector& d) {
 static bool solver_batch=false;
 static std::size_t solver_expected=0;
 static std::atomic<std::size_t> solver_seen{0}, solver_candidates{0}, solver_contacts{0};
+// Frozen pilot-trained policy. The held-out experiment must not tune these thresholds.
+bool select_solver_ee(GAIA::ClothContactDetector& d, std::size_t simulated_meshes) {
+    if(phase!=0 || simulated_meshes!=std::size_t(d.numSimMeshes))
+        throw std::runtime_error("invalid adaptive EE scope");
+    if(!std::getenv("KYOTO_VBD_EE_INDEXED"))
+        throw std::runtime_error("adaptive EE requires indexed replay");
+    std::size_t queries=0;
+    for(std::size_t m=0;m<simulated_meshes;++m)
+        queries+=d.targetMeshes[m]->numEdges();
+    const auto workers=tbb::global_control::active_value(tbb::global_control::max_allowed_parallelism);
+    const bool use_indexed=queries >= (workers==1 ? 300u : 700u);
+    // One receipt per joined batch, never emitted from concurrent callbacks.
+    std::cout<<"KYOTO_VBD_EE_ROUTE "<<int(use_indexed)<<' '<<queries<<' '<<workers<<'\n';
+    return use_indexed;
+}
 void begin_solver_ee(GAIA::ClothContactDetector& d, std::size_t simulated_meshes){
     if(phase!=0 || simulated_meshes!=std::size_t(d.numSimMeshes))throw std::runtime_error("invalid solver EE batch");
     static Selector selector;
