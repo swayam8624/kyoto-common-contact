@@ -1,0 +1,35 @@
+name: Gaia scaling receipt recovery (pinned execution)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gaia-scaling-recovery.yml'
+      - 'research/gaia-ci/recover_scaling.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: gaia-baseline-receipts
+          run-id: 46240714673
+          github-token: ${{ github.token }}
+          path: original
+      - name: Recover known header defect without modifying original data
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 research/gaia-ci/recover_scaling.py original/concurrent recovered
+          python3 research/gaia-ci/audit_scaling.py recovered | tee scaling-summary.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovered-scaling-46240714673
+          path: |
+            recovered/
+            scaling-summary.json
