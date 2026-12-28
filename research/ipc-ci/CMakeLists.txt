@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.24)
+project(KyotoIPCTransfer LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(IPC_TOOLKIT_WITH_CUDA OFF CACHE BOOL "" FORCE)
+set(IPC_TOOLKIT_WITH_SIMD OFF CACHE BOOL "" FORCE)
+add_subdirectory("${IPC_SOURCE}" ipc-build)
+add_executable(ipc_transfer transfer.cpp ../gaia-ci/frozen/selector.cpp)
+target_link_libraries(ipc_transfer PRIVATE ipc::toolkit TBB::tbb)
+
+add_executable(ipc_adaptive adaptive_transfer.cpp ../gaia-ci/frozen/selector.cpp)
+target_link_libraries(ipc_adaptive PRIVATE ipc::toolkit TBB::tbb)

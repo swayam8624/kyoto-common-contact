@@ -1,0 +1,56 @@
+name: Frozen selector cross-platform exact oracle
+on:
+  pull_request:
+    paths:
+      - 'research/gaia-ci/frozen/**'
+      - 'research/gaia-ci/selector_oracle.py'
+      - 'research/gaia-ci/selector_extreme_oracle.py'
+      - '.github/workflows/selector-oracle.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies and compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir receipts
+          uname -a > receipts/environment.txt
+          python -m pip install numpy==2.2.6
+          if [ "$(uname)" = Darwin ]; then
+            brew list boost >/dev/null 2>&1 || brew install boost
+            clang++ -std=c++23 -O3 -dynamiclib -I"$(brew --prefix boost)/include" research/gaia-ci/frozen/selector.cpp -o receipts/libselector.dylib
+            clang++ --version >> receipts/environment.txt
+          else
+            sudo apt-get update
+            sudo apt-get install -y libboost-dev
+            g++ -std=c++23 -O3 -shared -fPIC research/gaia-ci/frozen/selector.cpp -o receipts/libselector.so
+            g++ --version >> receipts/environment.txt
+          fi
+          python -m pip freeze >> receipts/environment.txt
+      - name: Execute exact oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          lib="$(find receipts -name 'libselector.*' -print -quit)"
+          python research/gaia-ci/selector_oracle.py "$lib" receipts/results.json
+          python research/gaia-ci/selector_extreme_oracle.py "$lib" receipts/extreme-results.json
+          git rev-parse HEAD > receipts/commit.txt
+          git hash-object research/gaia-ci/frozen/* > receipts/source-blobs.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selector-oracle-${{ matrix.os }}
+          path: receipts/

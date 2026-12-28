@@ -1,0 +1,48 @@
+name: IPC independent upstream transfer
+on:
+  pull_request:
+    paths:
+      - 'research/ipc-ci/**'
+      - '.github/workflows/ipc-independent.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pin upstream and install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev
+          git init ipc-upstream
+          git -C ipc-upstream remote add origin https://github.com/ipc-sim/ipc-toolkit.git
+          git -C ipc-upstream fetch --depth 1 origin 478876f30bf8ea768772dd8983c26a1a801ad976
+          git -C ipc-upstream checkout --detach FETCH_HEAD
+          test "$(git -C ipc-upstream rev-parse HEAD)" = 478876f30bf8ea768772dd8983c26a1a801ad976
+          mkdir receipts
+          git -C ipc-upstream rev-parse HEAD > receipts/upstream.txt
+      - name: Build independent IPC toolkit
+        run: |
+          set -euo pipefail
+          cmake -S research/ipc-ci -B ipc-build -G Ninja -DIPC_SOURCE="$PWD/ipc-upstream" -DCMAKE_BUILD_TYPE=Release 2>&1 | tee receipts/configure.log
+          cmake --build ipc-build --target ipc_transfer ipc_adaptive --parallel 2 2>&1 | tee receipts/build.log
+      - name: Execute all six candidate families and CCD
+        run: |
+          set -euo pipefail
+          ipc-build/ipc_transfer 2>&1 | tee receipts/transfer.csv
+          grep -Fx 'IPC_COMPLETE 144' receipts/transfer.csv
+          test "$(grep -cE '^[0-9]+,' receipts/transfer.csv)" = 144
+      - name: Execute frozen adaptive policy held-out workloads
+        run: |
+          set -euo pipefail
+          ipc-build/ipc_adaptive 2>&1 | tee receipts/adaptive.csv
+          grep -Fx 'IPC_ADAPTIVE_COMPLETE 1536' receipts/adaptive.csv
+          test "$(grep -cE '^[0-9]+,' receipts/adaptive.csv)" = 1536
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipc-independent-receipts
+          path: receipts/
